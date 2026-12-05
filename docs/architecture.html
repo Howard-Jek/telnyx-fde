@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clinic receptionist architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8e9ec);--muted:light-dark(#545862,#a3a7b0);
+--line:light-dark(#e3e4e8,#262a33);--line2:light-dark(#b9bcc4,#4a4f5b);--plate:light-dark(#fafafb,#151922);--box:light-dark(#ffffff,#1b2029);
+--chip:light-dark(#eef0f3,#232833);--ok:light-dark(#2f6b12,#97c459);--okb:light-dark(#eaf3de,#1f2e12);
+--warn:light-dark(#7a4a06,#efb04a);--warnb:light-dark(#faeeda,#33270f);--focus:light-dark(#0b4f8a,#85b7eb);
+--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--serif:"Literata",Georgia,serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 var(--serif);overflow-x:clip}
+main{max-width:880px;margin:0 auto;padding:clamp(24px,4vw,56px) max(5vw,16px) 64px}
+h1{font-size:clamp(30px,4.6vw,44px);line-height:1.08;font-weight:600;margin:0 0 12px;text-wrap:balance}
+h2{font-size:24px;line-height:1.2;font-weight:600;margin:0 0 8px;text-wrap:balance}
+p{margin:0 0 12px;max-width:68ch}.lede{font-size:19px}.note{font-size:14px;color:var(--muted);font-family:var(--sans)}
+nav.links{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 8px}
+nav a{flex:none;font:14px/1 var(--sans);color:var(--ink);text-decoration:none;border:1px solid var(--line2);border-radius:999px;padding:12px 14px;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover{background:var(--chip)}
+section{padding-top:40px;scroll-margin-top:16px}
+.plate{border:1px solid var(--line);border-radius:12px;background:var(--plate);padding:16px;margin:14px 0 12px}
+.scroll{overflow-x:auto}.fig svg{display:block;width:100%;min-width:600px;height:auto}
+svg text{font-family:var(--sans)}
+.t{font-size:14px;fill:var(--ink)}.th{font-size:14px;font-weight:500;fill:var(--ink)}.ts{font-size:12px;fill:var(--muted)}
+.box{fill:var(--box);stroke:var(--line2);stroke-width:.5}
+.arr{stroke:var(--muted);stroke-width:1.2;fill:none}
+.c-purple>rect{fill:light-dark(#EEEDFE,#3C3489);stroke:light-dark(#534AB7,#AFA9EC);stroke-width:.5}
+.c-purple>.th{fill:light-dark(#3C3489,#CECBF6)}.c-purple>.ts{fill:light-dark(#534AB7,#AFA9EC)}
+.c-teal>rect{fill:light-dark(#E1F5EE,#085041);stroke:light-dark(#0F6E56,#5DCAA5);stroke-width:.5}
+.c-teal>.th{fill:light-dark(#085041,#9FE1CB)}.c-teal>.ts{fill:light-dark(#0F6E56,#5DCAA5)}
+.c-coral>rect{fill:light-dark(#FAECE7,#712B13);stroke:light-dark(#993C1D,#F0997B);stroke-width:.5}
+.c-coral>.th{fill:light-dark(#712B13,#F5C4B3)}.c-coral>.ts{fill:light-dark(#993C1D,#F0997B)}
+.c-gray>rect{fill:light-dark(#F1EFE8,#444441);stroke:light-dark(#5F5E5A,#B4B2A9);stroke-width:.5}
+.c-gray>.th{fill:light-dark(#444441,#D3D1C7)}.c-gray>.ts{fill:light-dark(#5F5E5A,#B4B2A9)}
+#dots{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+button{font:14px/1 var(--sans);color:var(--ink);background:var(--box);border:1px solid var(--line2);border-radius:8px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
+button:hover{background:var(--chip)}button:focus-visible,nav a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.dot.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#panel{border:1px solid var(--line);border-radius:12px;background:var(--box);padding:18px 20px;min-height:300px;font-family:var(--sans)}
+#panel .top{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+#panel h3{font:600 19px/1.3 var(--serif);margin:10px 0 0}
+#panel ul{margin:10px 0 0;padding-left:20px}#panel li{font-size:16px;line-height:1.6;margin:4px 0}
+.pill{font-size:13px;padding:4px 10px;border-radius:8px;white-space:nowrap}
+.pill.partial{background:var(--warnb);color:var(--warn)}.pill.todo{background:var(--chip);color:var(--muted)}.pill.live{background:var(--okb);color:var(--ok)}
+.log{font:13px/1.5 ui-monospace,Menlo,monospace;background:var(--chip);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere;margin-top:4px}
+.nav{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font:14px var(--sans);color:var(--muted)}
+table{width:100%;border-collapse:collapse;font:15px/1.5 var(--sans);margin-top:14px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:14px;color:var(--muted)}td:first-child{font-weight:500}
+footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted);font-weight:400}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main>
+<h1>Clinic receptionist: how one call flows</h1>
+<p class="lede">A Telnyx AI Assistant answers the phone for Sunrise Family Clinic. Our Edge function gives it the caller's context and four booking tools, and KV and one actor hold the state.</p>
+<p class="note">Status as of 5 Dec 2026. Sources: docs/BUILD_SPECS.md.</p>
+<nav class="links" aria-label="Sections"><a href="#overview">Big picture</a><a href="#journey">One call, step by step</a><a href="#workflow">Workflow</a><a href="#brief">Brief vs build</a></nav>
+
+<section id="overview">
+<h2>The big picture</h2>
+<p>Three layers: the caller, Telnyx's hosted assistant, and our code on Telnyx Edge with its KV and actor.</p>
+<div class="plate fig scroll">
+<svg viewBox="0 0 680 660" role="img" aria-labelledby="t1 d1">
+<title id="t1">Clinic receptionist deployment overview</title>
+<desc id="d1">A caller reaches the Telnyx AI Assistant. At call start it calls our Edge project at /webhook, and on each tool call it calls /mcp. Both paths use KV and the ClinicCalendar actor, and every request writes a log line.</desc>
+<defs><marker id="a1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect class="box" x="235" y="20" width="210" height="56" rx="8"/>
+<text class="th" x="340" y="39" text-anchor="middle" dominant-baseline="central">Caller</text>
+<text class="ts" x="340" y="57" text-anchor="middle" dominant-baseline="central">Dials the clinic number</text>
+<line x1="340" y1="76" x2="340" y2="117" class="arr" marker-end="url(#a1)"/>
+<g class="c-purple"><rect x="40" y="120" width="600" height="124" rx="20"/>
+<text class="th" x="340" y="142" text-anchor="middle" dominant-baseline="central">Telnyx AI Assistant</text>
+<text class="ts" x="340" y="160" text-anchor="middle" dominant-baseline="central">Hosted by Telnyx, set up in the portal</text></g>
+<rect class="box" x="70" y="176" width="250" height="52" rx="8"/>
+<text class="th" x="195" y="193" text-anchor="middle" dominant-baseline="central">Conversation workflow</text>
+<text class="ts" x="195" y="211" text-anchor="middle" dominant-baseline="central">Greeting, intent, four branches</text>
+<rect class="box" x="360" y="176" width="250" height="52" rx="8"/>
+<text class="th" x="485" y="193" text-anchor="middle" dominant-baseline="central">Webhook and MCP settings</text>
+<text class="ts" x="485" y="211" text-anchor="middle" dominant-baseline="central">Point at our Edge URLs</text>
+<line x1="190" y1="244" x2="190" y2="297" class="arr" marker-end="url(#a1)"/>
+<text class="ts" x="200" y="271" dominant-baseline="central">At call start</text>
+<line x1="490" y1="244" x2="490" y2="297" class="arr" marker-end="url(#a1)"/>
+<text class="ts" x="500" y="271" dominant-baseline="central">On each tool call</text>
+<g class="c-teal"><rect x="40" y="300" width="600" height="240" rx="20"/>
+<text class="th" x="340" y="322" text-anchor="middle" dominant-baseline="central">Telnyx Edge Compute</text>
+<text class="ts" x="340" y="340" text-anchor="middle" dominant-baseline="central">Our code, one project: clinic-receptionist</text></g>
+<rect class="box" x="70" y="358" width="250" height="56" rx="8"/>
+<text class="th" x="195" y="377" text-anchor="middle" dominant-baseline="central">/webhook</text>
+<text class="ts" x="195" y="395" text-anchor="middle" dominant-baseline="central">Checks signature, sets variables</text>
+<rect class="box" x="360" y="358" width="250" height="56" rx="8"/>
+<text class="th" x="485" y="377" text-anchor="middle" dominant-baseline="central">/mcp</text>
+<text class="ts" x="485" y="395" text-anchor="middle" dominant-baseline="central">Four tools, per-caller token</text>
+<line x1="190" y1="414" x2="190" y2="457" class="arr" marker-end="url(#a1)"/>
+<line x1="490" y1="414" x2="490" y2="457" class="arr" marker-end="url(#a1)"/>
+<line x1="250" y1="414" x2="428" y2="457" class="arr" marker-end="url(#a1)"/>
+<line x1="430" y1="414" x2="252" y2="457" class="arr" marker-end="url(#a1)"/>
+<rect class="box" x="70" y="460" width="250" height="56" rx="8"/>
+<text class="th" x="195" y="479" text-anchor="middle" dominant-baseline="central">KV</text>
+<text class="ts" x="195" y="497" text-anchor="middle" dominant-baseline="central">clinic_mode flag, session tokens</text>
+<rect class="box" x="360" y="460" width="250" height="56" rx="8"/>
+<text class="th" x="485" y="479" text-anchor="middle" dominant-baseline="central">ClinicCalendar actor</text>
+<text class="ts" x="485" y="497" text-anchor="middle" dominant-baseline="central">Bookings, one request at a time</text>
+<line x1="340" y1="540" x2="340" y2="577" class="arr" marker-end="url(#a1)"/>
+<rect class="box" x="220" y="580" width="240" height="56" rx="8"/>
+<text class="th" x="340" y="599" text-anchor="middle" dominant-baseline="central">Logs and metrics</text>
+<text class="ts" x="340" y="617" text-anchor="middle" dominant-baseline="central">call_control_id ties a call</text>
+</svg>
+</div>
+<p>Telnyx calls our code at only two moments: once when the call starts, at /webhook, and again each time the AI uses a tool, at /mcp. Both moments read and write the same KV and the same actor.</p>
+</section>
+
+<section id="journey">
+<h2>One call, from the first ring to the final reply</h2>
+<p>Eight steps. Each shows where it happens, what happens, and how far along that part is. Use the arrow keys or the buttons to step through.</p>
+<div class="plate" id="stepper">
+<div id="dots" role="group" aria-label="Steps"></div>
+<div id="panel" aria-live="polite"><p class="note">Loading the call steps</p></div>
+<div class="nav"><button id="prev" type="button">← Back</button><span id="count"></span><button id="next" type="button">Next →</button></div>
+</div>
+<p>The AI never decides who the caller is. The webhook ties the call to a token, and every tool call looks the caller up by that token. That's why steps 3 and 6 matter most for security.</p>
+</section>
+
+<section id="workflow">
+<h2>Inside the assistant: the workflow</h2>
+<p>Step 5 is where the call branches.</p>
+<div class="plate fig scroll">
+<svg viewBox="0 0 680 410" role="img" aria-labelledby="t3 d3">
+<title id="t3">Conversation workflow for the clinic receptionist</title>
+<desc id="d3">Greeting is a speak node that leads to Intent. Intent routes to After-hours by a variable check on clinic_mode, and to Bookings, FAQ or Escalate by AI decisions.</desc>
+<defs><marker id="a3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<g class="c-gray"><rect x="235" y="20" width="210" height="56" rx="8"/>
+<text class="th" x="340" y="39" text-anchor="middle" dominant-baseline="central">Greeting</text>
+<text class="ts" x="340" y="57" text-anchor="middle" dominant-baseline="central">Speak node, word for word</text></g>
+<line x1="340" y1="76" x2="340" y2="117" class="arr" marker-end="url(#a3)"/>
+<g class="c-purple"><rect x="235" y="120" width="210" height="56" rx="8"/>
+<text class="th" x="340" y="139" text-anchor="middle" dominant-baseline="central">Intent</text>
+<text class="ts" x="340" y="157" text-anchor="middle" dominant-baseline="central">Prompt node, no tools</text></g>
+<path d="M340 176 L340 200" class="arr"/>
+<path d="M115 200 L565 200" class="arr"/>
+<line x1="115" y1="200" x2="115" y2="247" class="arr" marker-end="url(#a3)"/>
+<line x1="265" y1="200" x2="265" y2="247" class="arr" stroke-dasharray="4 3" marker-end="url(#a3)"/>
+<line x1="415" y1="200" x2="415" y2="247" class="arr" stroke-dasharray="4 3" marker-end="url(#a3)"/>
+<line x1="565" y1="200" x2="565" y2="247" class="arr" stroke-dasharray="4 3" marker-end="url(#a3)"/>
+<text class="ts" x="123" y="224" dominant-baseline="central">flag check</text>
+<text class="ts" x="273" y="224" dominant-baseline="central">AI: appointment</text>
+<text class="ts" x="423" y="224" dominant-baseline="central">AI: question</text>
+<text class="ts" x="573" y="224" dominant-baseline="central">AI: person</text>
+<g class="c-coral"><rect x="50" y="250" width="130" height="56" rx="8"/>
+<text class="th" x="115" y="269" text-anchor="middle" dominant-baseline="central">After-hours</text>
+<text class="ts" x="115" y="287" text-anchor="middle" dominant-baseline="central">Replaces prompt</text></g>
+<g class="c-purple"><rect x="200" y="250" width="130" height="56" rx="8"/>
+<text class="th" x="265" y="269" text-anchor="middle" dominant-baseline="central">Bookings</text>
+<text class="ts" x="265" y="287" text-anchor="middle" dominant-baseline="central">3 booking tools</text></g>
+<g class="c-purple"><rect x="350" y="250" width="130" height="56" rx="8"/>
+<text class="th" x="415" y="269" text-anchor="middle" dominant-baseline="central">FAQ</text>
+<text class="ts" x="415" y="287" text-anchor="middle" dominant-baseline="central">No tools</text></g>
+<g class="c-purple"><rect x="500" y="250" width="130" height="56" rx="8"/>
+<text class="th" x="565" y="269" text-anchor="middle" dominant-baseline="central">Escalate</text>
+<text class="ts" x="565" y="287" text-anchor="middle" dominant-baseline="central">Callback tool</text></g>
+<text class="ts" x="50" y="340" dominant-baseline="central">Solid arrow: a check on clinic_mode, made before the AI replies.</text>
+<text class="ts" x="50" y="362" dominant-baseline="central">Dashed arrows: the AI decides from what the caller said.</text>
+<text class="ts" x="50" y="384" dominant-baseline="central">Bookings and FAQ can go back to Intent or on to Escalate. After-hours has no way out.</text>
+</svg>
+</div>
+<p>The after-hours route is a plain value check, so flipping one KV value changes the call path with no redeploy and no reliance on the AI. The other three routes are AI decisions, because they depend on what the caller says.</p>
+</section>
+
+<section id="brief">
+<h2>What the brief asks for, and where we stand</h2>
+<p>The hard part, getting Edge, KV, the actor, the crypto and MCP all working, is proven. What's left is filling them in.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Brief requirement</th><th>How we meet it</th><th>Status</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+</section>
+
+<footer><p class="note">Example log lines in the stepper are illustrative. Durations and the caller's last four digits are made up.</p></footer>
+</main>
+<script>
+{
+const S=[
+{where:'Phone network, then Telnyx',title:'The caller dials the clinic',st:'todo',stt:'Number on order',lines:['They ring the clinic’s Singapore number. Telnyx answers and starts the AI Assistant.','On Trial, only the verified phone can call in, so I place the demo calls.','Until the number clears its checks (about 72 hours), the portal’s web test call stands in.']},
+{where:'Telnyx sends POST /webhook',title:'Before speaking, Telnyx asks our webhook about the caller',st:'partial',stt:'Signature check live',lines:['It sends a signed request with the caller’s number and the call’s call_control_id.','It waits only up to the webhook timeout. The default is 1.5 s, and we’ll raise it, because our first call after a fresh ship took about 1.5 s.','If no answer comes back in time, the call carries on with default values.']},
+{where:'/webhook, then KV and the actor',title:'The webhook builds the caller’s context',st:'partial',stt:'Partly live',log:'{"route":"webhook","event":"webhook.vars","outcome":"ok","caller":"4567","duration_ms":42}',lines:['Checks the Ed25519 signature, and rejects anything unsigned, forged or stale.','Reads the clinic_mode flag from KV, and asks the actor whether this number has a booking.','Makes a one-hour session token and saves it in KV. Returns it encrypted, along with caller_name, has_booking, booking_time and clinic_mode.']},
+{where:'Workflow: Greeting (speak node)',title:'The greeting is read out word for word',st:'todo',stt:'Portal setup',lines:['“Hi {{caller_name}}, thanks for calling Sunrise Family Clinic. You’re speaking with the clinic’s AI assistant, and this call may be recorded.”','A returning caller hears their name. A new caller, or a failed webhook, gets “Hi there”.','It’s a speak node because the AI disclosure must be said exactly.']},
+{where:'Workflow: Intent (prompt node)',title:'Intent decides where the call goes',st:'todo',stt:'Portal setup',lines:['First a variable check, with no AI guessing: if clinic_mode is after_hours, go to After-hours.','Otherwise the AI picks: book, move or cancel goes to Bookings; hours, address or fees to FAQ; asking for a person to Escalate.','If the caller already has a booking, Intent mentions it and asks whether to keep, move or cancel it.']},
+{where:'Telnyx sends POST /mcp, then KV and the actor',title:'Bookings calls an MCP tool',st:'partial',stt:'Server live, tools to build',log:'{"route":"mcp","event":"tool.find_slots","outcome":"ok","caller":"4567","duration_ms":120}',lines:['The caller asks for tomorrow afternoon, so the model calls find_slots with day set to tomorrow.','Telnyx adds the caller’s token as a Bearer header. The server looks it up in KV to learn who’s calling, so the AI never handles phone numbers.','The actor returns up to three free times, already in spoken form.']},
+{where:'/mcp, then the ClinicCalendar actor',title:'The booking is written safely',st:'todo',stt:'To build',log:'{"route":"mcp","event":"tool.book_slot","outcome":"ok","caller":"4567","duration_ms":95}',lines:['The assistant reads the time back and waits for a clear yes, then calls book_slot.','The actor runs one request at a time, so checking the slot and saving the booking can’t be interrupted.','If two callers want the same slot, one gets it. The other hears it’s taken and is offered the next free time.']},
+{where:'Workflow, back to the caller',title:'The final reply',st:'todo',stt:'Needs steps 4 to 7',lines:['“You’re booked for Thursday the 10th at 3 PM. Is there anything else?” The caller says no and the call ends.','Every step logged one line with the same call_control_id, so the whole call can be traced in telnyx-edge logs.','Next time this number calls, the greeting uses their name and their booking.']}
+];
+const R=[
+['1. Workflow with a speak node, prompt nodes and conditional edges, callable by phone','6 nodes: Greeting is the speak node, plus a flag edge and AI edges','Portal setup not started. Singapore number on order'],
+['2. Custom MCP server, at least 3 tools','/mcp with find_slots, book_slot, cancel_booking, request_callback','Server live with one test tool. The 4 real tools are still to build'],
+['3. Dynamic variables from an Edge webhook that affect routing','caller_name, has_booking, booking_time, clinic_mode. clinic_mode drives the after-hours edge','Webhook live with the signature check. Booking lookup and token still to build'],
+['4a. Edge Function shipped with telnyx-edge ship','One project serving /webhook and /mcp','Done and live'],
+['4b. KV','clinic_mode flag and one-hour session tokens','Flag proven on Edge. Tokens still to build'],
+['4c. Stateful Actor doing a safe read-then-write','ClinicCalendar books a slot only if it’s still free','Actor proven on Edge. Booking methods still to build'],
+['5. Observability','One JSON log line per request, call_control_id across the call, telnyx-edge metrics, a real bug story','Logs live, and the bug log is started'],
+['6. All code written by Telnyx models via OpenCode','MiniMax-M3 writes every change from saved prompts','On track, prompts 01 to 05'],
+['7. Public URLs, docs, a number reviewers can call','Live Edge URL, plus a README to write','URL live. Reviewers can’t dial in on Trial, so I place the calls']
+];
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+const rows=document.getElementById('rows');
+R.forEach(r=>{const tr=el('tr');r.forEach(c=>tr.appendChild(el('td','',c)));rows.appendChild(tr)});
+const dots=document.getElementById('dots'),panel=document.getElementById('panel'),count=document.getElementById('count');
+let i=0;
+S.forEach((s,k)=>{const b=el('button','dot',String(k+1));b.type='button';b.setAttribute('aria-label','Step '+(k+1)+': '+s.title);b.addEventListener('click',()=>{i=k;render()});dots.appendChild(b)});
+function render(){
+const s=S[i];panel.replaceChildren();
+const top=el('div','top');top.appendChild(el('span','','Step '+(i+1)+' · '+s.where));top.appendChild(el('span','pill '+s.st,s.stt));panel.appendChild(top);
+panel.appendChild(el('h3','',s.title));
+const ul=el('ul');s.lines.forEach(t=>ul.appendChild(el('li','',t)));panel.appendChild(ul);
+if(s.log){panel.appendChild(el('p','note','Example log line'));panel.appendChild(el('div','log',s.log))}
+[...dots.children].forEach((b,k)=>{b.classList.toggle('on',k===i);b.setAttribute('aria-current',k===i?'step':'false')});
+count.textContent=(i+1)+' of '+S.length;
+}
+const go=d=>{i=(i+S.length+d)%S.length;render()};
+document.getElementById('prev').addEventListener('click',()=>go(-1));
+document.getElementById('next').addEventListener('click',()=>go(1));
+document.getElementById('stepper').addEventListener('keydown',e=>{if(e.key==='ArrowRight'){go(1);e.preventDefault()}else if(e.key==='ArrowLeft'){go(-1);e.preventDefault()}});
+render();
+}
+</script>
+</body>
+</html>

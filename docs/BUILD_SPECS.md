@@ -38,10 +38,10 @@ A slotId is the slot's start time in Singapore time, for example `2026-12-10T15:
 | Method | Input | Returns | Rules |
 | --- | --- | --- | --- |
 | findSlots | date (YYYY-MM-DD) | Up to 3 free slotIds, earliest first | Opening hours only, future times only, inside the booking window. Check each candidate slot key with `get` |
-| book | phone, name, slotId | ok with the slot, plus movedFrom if it replaced an old booking. Or not ok with reason `taken` or `invalid_slot` | If the caller already has a booking, free the old slot in the same call. That is how a move works |
+| book | phone, name, slotId | ok with the slot, plus movedFrom if it replaced an old booking. Or not ok with reason `taken`, `invalid_slot` or `name_needed` | If the caller already has a booking, free the old slot in the same call. That is how a move works. A blank name reuses the old booking's name. `name_needed` was added on 5 Dec (prompt 06): only the actor knows, inside the same call, whether there is an old booking to take the name from |
 | cancel | phone | ok with the cancelled slot, or not ok with reason `no_booking` | |
 | getBooking | phone | slot and name, or nothing | Used by the webhook to personalise the greeting |
-| requestCallback | phone, reason | ok with the callback key | |
+| requestCallback | phone, reason | ok with the callback key, or not ok with `invalid_phone` if the number has no digits | Reason cut to 200 characters |
 
 Docs notes to respect:
 
@@ -74,7 +74,8 @@ Telnyx calls this once at the start of each conversation, and the call should ne
 3. Read `clinic_mode` from KV and call `getBooking` on the actor.
 4. Make a random session token. Write `session/<token>` to KV with the caller and `call_control_id`, expiring in 1 hour.
 5. Encrypt the token with AES-256-GCM and return it as `mcp_token` under `encrypted_dynamic_variables`, next to the variables below.
-6. If step 3 or 4 fails, still return the defaults and log the error. With no token, Telnyx leaves the MCP server out of that call, so the assistant can talk but not book. That is the safe way to fail.
+6. If step 3 or 4 fails, or hasn't finished 2,500 ms after the request arrived, still return the defaults and log `fallback` with the step that failed or was still waiting. With no token, Telnyx leaves the MCP server out of that call, so the assistant can talk but not book. That is the safe way to fail.
+   - The 2,500 ms limit was added on 5 Dec. A webhook hung for 10.9 s: Telnyx gave up at its 8 s timeout, the caller waited in silence for the default greeting, and the handler logged nothing (Bugs table). A normal webhook takes 0.75 to 1.5 s inside the function, so 2.5 s leaves headroom and still answers well before Telnyx's timeout.
 
 **Response.** Variables must be nested under `dynamic_variables`. A flat object is silently ignored.
 
@@ -132,7 +133,9 @@ Every webhook call and tool call writes one JSON line, and `call_control_id` tie
 | event | `webhook.vars`, `tool.book_slot` | What happened |
 | caller | Last 4 digits only | Tells callers apart without logging full numbers |
 | outcome | `ok`, `error`, `denied`, `fallback` | `fallback` means defaults were returned |
-| reason | `taken`, `bad_signature` | Why it wasn't ok |
+| reason | `taken`, `bad_signature`, `timeout` | Why it wasn't ok |
+| step | `kv`, `actor` | On a webhook `fallback`, the step that failed or was still waiting |
+| step_ms | `{"verify":4,"kv":310,"actor":620}` | Webhook only: time of each step that finished, to show which hop is slow. Added 5 Dec after the hang above |
 | duration_ms | `42` | Spot slow webhooks before they hit the timeout |
 
 The brief asks for the workflow node in each log. Telnyx's docs don't say the active node is sent to the webhook or the MCP server, so the tool name stands in for it, since each tool belongs to known nodes.
