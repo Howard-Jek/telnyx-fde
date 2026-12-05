@@ -5,11 +5,10 @@
   ],
   "permission": {
     "bash": {
-      "*": "allow",
-      "opencode*": "deny",
-      "telnyx-edge*": "deny",
-      "git commit*": "deny",
-      "git push*": "deny"
+      "*": "deny",
+      "cd clinic-receptionist": "allow",
+      "npm run typecheck": "allow",
+      "npm install": "allow"
     }
   }
 }
