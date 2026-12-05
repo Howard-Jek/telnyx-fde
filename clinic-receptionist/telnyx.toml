@@ -1,0 +1,14 @@
+name = "clinic-receptionist"
+main = "src/index.ts"
+compatibility_date = "2026-05-01"
+
+[[actors]]
+binding = "CALENDAR"
+type = "ClinicCalendar"
+
+[storage.kv.CLINIC_KV]
+id = "f85e2582-885b-4988-bc89-495c27689308"
+
+[edge_compute]
+func_id = "2a675989-37da-4ae2-80b4-495e87cf797d"
+func_name = "clinic-receptionist"

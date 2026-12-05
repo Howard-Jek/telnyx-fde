@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": [
+    "@telnyx/opencode"
+  ],
+  "permission": {
+    "bash": {
+      "*": "allow",
+      "opencode*": "deny",
+      "telnyx-edge*": "deny",
+      "git commit*": "deny",
+      "git push*": "deny"
+    }
+  }
+}
