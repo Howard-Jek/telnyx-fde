@@ -243,12 +243,12 @@ Call the number and walk each case, then tick it off. The brief asks for happy, 
 
 **Happy paths**
 
-- [ ] New caller books a slot. Expect "Hi there", no more than 3 options, a read-back, and a booking in the logs.
+- [x] New caller books a slot. Expect "Hi there", no more than 3 options, a read-back, and a booking in the logs. 6 Dec 8:26 PM, call 13 (version 15b): "Hi there", 3 options, name asked, the time read back after the name, booked only after "Yes, please" (`tool.book_slot` ok)
   - 6 Dec 3:55 PM, on the old one-node version: "Hi there", 3 options, booked after `name_needed`. But it booked without reading the time back. Re-test on the six-node workflow, where Bookings did read back on the 4:20 PM call
   - 6 Dec 4:59 PM, six-node workflow: "Hi there", 3 options, the time read back, booked in Bookings (`tool.book_slot` ok). But after asking the name she booked without a fresh yes. Re-test after prompt 11e
 - [x] Same number calls again. Expect the caller's name and booking in the greeting, and a move that frees the old slot. 6 Dec 4:15 and 4:20 PM: "Hi Howard" from the speak node, the booking mentioned by Intent (the speak node can't add it), and `book_slot` moves (Mon to Tue, then Tue to Thu) with the old time named
   - 6 Dec 6:22 and 6:23 PM: failed on the portal. The booking was made as `portal-user@sip.telnyx.com`, and the next call came as `portal-user@sip.telnyx.com.au`, a different stand-in (PLAN, Bugs). Prompt 13 shipped 6:48 PM. Re-tested 7:23 PM on `.com.au`: "Hi Howard J.", and "Do I have a booking?" got Tuesday the 8th at 9 AM (11g's booking line)
-- [x] Caller cancels. Expect a spoken confirmation and the slot freed. 6 Dec 4:57 PM: read back, yes, `tool.cancel_booking` ok, "has been cancelled". It ran inside Intent rather than Bookings (PLAN, Bugs)
+- [x] Caller cancels. Expect a spoken confirmation and the slot freed. 6 Dec 4:57 PM: read back, yes, `tool.cancel_booking` ok, "has been cancelled". It ran inside Intent rather than Bookings (PLAN, Bugs). Again 8:25 PM, call 12 (version 15b): read back, "Yep", `tool.cancel_booking` ok (831 ms), then "has been cancelled"
 - [x] Caller asks about a day the clinic is closed. Expect "closed" and an offer of another day. 6 Dec 8:05 PM, call 9: "closed on Sundays", the hours, "Would you like to book a visit on another day?"
 - [x] Caller asks what time the clinic closes on Saturday. Expect "1 PM" and no tool call. 6 Dec 4:15 PM: "We close at 1 PM on Saturdays" from the FAQ node, no tool call
 - [x] Flag set to after_hours. Expect the closed message, and booking still works.
@@ -260,7 +260,7 @@ Call the number and walk each case, then tick it off. The brief asks for happy, 
 
 - [x] The offered slot gets taken before the caller confirms. Expect the next free slot to be offered. 6 Dec 5:37 PM: the test caller took Friday 9 AM at the read-back. At the yes, `book_slot` was declined `taken` (our log), and Sunny said "that slot was just taken" and offered 9:30 or 10
   - 6 Dec 5:14 PM: not exercised. The test caller took Thursday 9 AM about 2 s before Sunny's `find_slots` ran, so she never offered it. Asked for 9 AM anyway, she said it isn't free and offered 9:30, without calling `book_slot`. Retry with the Run click at the read-back, just before the yes
-- [ ] Caller asks for Sunday. Expect "no slots" and another day offered.
+- [x] Caller asks for Sunday. Expect "no slots" and another day offered. 6 Dec 8:26 PM, call 13: "earliest" on a Sunday ran `find_slots` (today), which said closed (`declined`, `none_free`), and she offered tomorrow. Also call 9 (8:05 PM), from the clinic facts
   - 6 Dec 4:57 PM: half. FAQ said closed on Sundays and gave the hours, but offered a callback, not another day
 - [x] Caller mumbles or says nothing at Intent. Expect a re-ask, staying on Intent. 6 Dec 4:20 PM: a garbled reply got "Sorry, I didn't quite catch that" and stayed on Intent
 - [x] Caller asks about fees mid-booking. Expect "40 dollars" and the booking carried on in Bookings. Changed 6 Dec with prompt 11e: on calls a step change happens only if the model calls the transition tool, and a receptionist answers the fee in place. Was: expect a move to FAQ through Intent. 6 Dec 5:37 PM (11e): "A consultation is 40 dollars. So, which Friday time would you like?", in Bookings, with no step change
