@@ -1,7 +1,10 @@
 import { log } from "./log";
 import { spokenSlot } from "./spoken";
 
-const TIME_LIMIT_MS = 2500;
+// A fallback fires no token, so the call gets no booking tools. Telnyx webhook timeout is 8 s, so 4 s stays safe.
+const TIME_LIMIT_MS = 4000;
+
+const TELNYX_SIP_DOMAINS = new Set(["sip.telnyx.com", "sip.telnyx.com.au", "sip.telnyx.eu", "sip.telnyx.ca", "sip.telnyx.me", "sip.telnyx.asia"]);
 
 function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   const s = atob(b64);
@@ -96,7 +99,11 @@ async function resolveCaller(target: string): Promise<string | null> {
     ) {
       return null;
     }
-    const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(target));
+    // Portal web dialer sends the same user on more than one Telnyx regional domain, so every Telnyx SIP domain counts as sip.telnyx.com.
+    const at = target.lastIndexOf("@");
+    const domain = target.slice(at + 1).toLowerCase();
+    const hashInput = TELNYX_SIP_DOMAINS.has(domain) ? target.slice(0, at + 1) + "sip.telnyx.com" : target;
+    const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(hashInput));
     const bytes = new Uint8Array(hashBuf);
     let hex = "";
     for (let i = 0; i < bytes.length; i++) {
@@ -248,7 +255,7 @@ export async function handleWebhook(req: Request, env: Env): Promise<Response> {
       return Response.json({
         dynamic_variables: {
           caller_name: "there",
-          has_booking: "no",
+          has_booking: "unknown",
           booking_time: "",
           clinic_mode,
         },
@@ -284,7 +291,7 @@ export async function handleWebhook(req: Request, env: Env): Promise<Response> {
     return Response.json({
       dynamic_variables: {
         caller_name: "there",
-        has_booking: "no",
+        has_booking: "unknown",
         booking_time: "",
         clinic_mode: "open",
       },

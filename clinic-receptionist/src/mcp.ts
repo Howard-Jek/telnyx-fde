@@ -6,23 +6,37 @@ import { dateForDay, spokenClock, spokenDate, spokenSlot } from "./spoken";
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const CALLER_RE = /^\d+$/;
+const KV_TRY_MS = 2000;
 
 type Session = { caller: string; call_control_id: string };
-type SessionResult = Session | { reason: "no_token" | "bad_token" | "unknown_token" | "kv_error" };
+type SessionResult =
+  | Session
+  | { reason: "no_token" | "bad_token" | "unknown_token" }
+  | { reason: "kv_error"; detail: string };
 
-async function readSession(req: Request, env: Env): Promise<SessionResult> {
-  const header = req.headers.get("authorization");
-  if (header === null) return { reason: "no_token" };
-  const match = /^Bearer (.+)$/.exec(header);
-  if (!match) return { reason: "bad_token" };
-  const token = match[1];
-  if (!TOKEN_RE.test(token)) return { reason: "bad_token" };
-  let raw: string | null;
-  try {
-    raw = await env.CLINIC_KV.get(`session/${token}`);
-  } catch {
-    return { reason: "kv_error" };
+async function kvReadOnce(env: Env, token: string): Promise<
+  { ok: true; value: string | null } | { ok: false; label: string }
+> {
+  const kvRaw = env.CLINIC_KV.get(`session/${token}`);
+  let caught: unknown;
+  const kvSafe = kvRaw.catch((e) => {
+    caught = e;
+  });
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<"__timeout__">((resolve) => {
+    timer = setTimeout(() => resolve("__timeout__"), KV_TRY_MS);
+  });
+  const winner = await Promise.race([kvSafe, timeoutPromise]);
+  if (timer !== null) {
+    clearTimeout(timer);
+    timer = null;
   }
+  if (winner === "__timeout__") return { ok: false, label: "timeout" };
+  if (caught !== undefined) return { ok: false, label: safeErrorLabel(caught, token) };
+  return { ok: true, value: winner as string | null };
+}
+
+function parseSessionRaw(raw: string | null): SessionResult {
   if (!raw) return { reason: "unknown_token" };
   let parsed: unknown;
   try {
@@ -37,6 +51,25 @@ async function readSession(req: Request, env: Env): Promise<SessionResult> {
   }
   const call_control_id = typeof obj.call_control_id === "string" ? obj.call_control_id : "";
   return { caller: obj.caller, call_control_id };
+}
+
+async function readSession(req: Request, env: Env): Promise<SessionResult> {
+  const header = req.headers.get("authorization");
+  if (header === null) return { reason: "no_token" };
+  const match = /^Bearer (.+)$/.exec(header);
+  if (!match) return { reason: "bad_token" };
+  const token = match[1];
+  if (!TOKEN_RE.test(token)) return { reason: "bad_token" };
+
+  const first = await kvReadOnce(env, token);
+  if (first.ok) return parseSessionRaw(first.value);
+
+  log({ route: "mcp", event: "mcp.kv_retry", reason: first.label });
+
+  const second = await kvReadOnce(env, token);
+  if (second.ok) return parseSessionRaw(second.value);
+
+  return { reason: "kv_error", detail: second.label };
 }
 
 function joinOr(values: string[]): string {
@@ -56,6 +89,16 @@ function isSunday(date: string): boolean {
 
 function errorMessage(err: unknown): string {
   return (err instanceof Error ? err.message : String(err)).replace(/\d{5,}/g, "#");
+}
+
+function safeErrorLabel(err: unknown, token: string): string {
+  const base = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  return base
+    .split(token)
+    .join("<token>")
+    .replace(/[A-Za-z0-9_-]{43,}/g, "<token>")
+    .replace(/\d{5,}/g, "#")
+    .slice(0, 200);
 }
 
 export async function handleMcp(req: Request, env: Env): Promise<Response> {
@@ -90,7 +133,26 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
         event: "mcp.request",
         outcome: "error",
         reason: "kv_error",
+        detail: session.detail,
       });
+      const body = await req.clone().json().catch(() => null) as { id?: unknown } | null;
+      const id =
+        body !== null && (typeof body.id === "string" || typeof body.id === "number")
+          ? body.id
+          : null;
+      if (id !== null) {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32603, message: "The booking system is busy. Please try again." },
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
       return new Response(
         JSON.stringify({
           jsonrpc: "2.0",
