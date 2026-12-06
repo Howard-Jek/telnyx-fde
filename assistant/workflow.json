@@ -1,0 +1,211 @@
+{
+  "version_name": "Sunny greeting, silence check-in (11c)",
+  "greeting": "",
+  "instructions": "You are Sunny, the phone receptionist for Sunrise Family Clinic in Singapore. Keep every reply to one or two short sentences and ask one question at a time. Say times the way people speak them, like \"Thursday the 10th at 3 PM\". Never give medical advice. If the caller describes a medical emergency, tell them to hang up and call 995 right away. If a tool fails, apologise briefly and offer a callback from the clinic. Never tell a caller an appointment is booked, moved or cancelled unless the book_slot or cancel_booking tool confirmed it during this call. If you can't confirm it, say so and offer a callback from the clinic. If the caller goes quiet or you see a [long silence] note, ask once whether they're still there.",
+  "dynamic_variables": {
+    "caller_name": "there",
+    "has_booking": "no",
+    "booking_time": "",
+    "clinic_mode": "open"
+  },
+  "conversation_flow": {
+    "start_node_id": "greeting",
+    "nodes": [
+      {
+        "id": "greeting",
+        "type": "speak",
+        "name": "Greeting",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "message": "Hi {{caller_name}}, thanks for calling Sunrise Family Clinic. I'm Sunny, the clinic's AI assistant, and this call may be recorded. How can I help you today?"
+      },
+      {
+        "id": "intent",
+        "type": "prompt",
+        "name": "Intent",
+        "instructions_mode": "append",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "instructions": "The greeting has already asked how you can help, so don't greet the caller again. Find out what the caller needs. They can book, move or cancel an appointment, ask about the clinic, or ask for a person. If {{has_booking}} is yes, mention their appointment on {{booking_time}} and ask whether they want to keep, move or cancel it. As soon as you know what they need, move to the matching step.",
+        "shared_tool_ids": ["tool-c197145f-507c-4aae-81af-e27119417232"],
+        "tools_mode": "replace"
+      },
+      {
+        "id": "after_hours",
+        "type": "prompt",
+        "name": "After-hours",
+        "instructions_mode": "replace",
+        "position": {
+          "x": 600,
+          "y": -250
+        },
+        "instructions": "You are Sunny, the phone receptionist for Sunrise Family Clinic in Singapore, and the clinic is closed right now. Say so once. You can book an appointment or take a message for a callback, but you can't connect the caller to staff. Use find_slots and book_slot to book, and request_callback to take a message. Keep every reply to one or two short sentences. Read the time back and get a clear yes before booking. Never tell a caller an appointment is booked unless book_slot confirmed it during this call. Never give medical advice. If the caller describes a medical emergency, tell them to hang up and call 995 right away. If the caller goes quiet or you see a [long silence] note, ask once whether they're still there.",
+        "shared_tool_ids": [],
+        "tools_mode": "append"
+      },
+      {
+        "id": "bookings",
+        "type": "prompt",
+        "name": "Bookings",
+        "instructions_mode": "append",
+        "position": {
+          "x": 600,
+          "y": 0
+        },
+        "instructions": "Help the caller book, move or cancel an appointment. Use find_slots to look up free times, book_slot to book or move, and cancel_booking to cancel. Offer no more than three times at once. If the caller has no booking and you don't have their name, ask for it before booking. Read the time back and get a clear yes before you book or cancel. When you're done, ask if there's anything else.",
+        "shared_tool_ids": [],
+        "tools_mode": "append"
+      },
+      {
+        "id": "faq",
+        "type": "prompt",
+        "name": "FAQ",
+        "instructions_mode": "append",
+        "position": {
+          "x": 600,
+          "y": 250
+        },
+        "instructions": "Answer questions about the clinic using only these facts. We're open Monday to Friday from 9 AM to 1 PM and 2 PM to 6 PM, and Saturday from 9 AM to 1 PM. We're closed on Sunday. The address is 1 Example Road, unit 01-01, Singapore. A consultation is 40 dollars. If you don't know an answer, say so and offer a callback.",
+        "shared_tool_ids": ["tool-c197145f-507c-4aae-81af-e27119417232"],
+        "tools_mode": "replace"
+      },
+      {
+        "id": "escalate",
+        "type": "prompt",
+        "name": "Escalate",
+        "instructions_mode": "append",
+        "position": {
+          "x": 900,
+          "y": 125
+        },
+        "instructions": "Tell the caller a staff member will call them back during opening hours. Ask for one sentence on what it's about, save it with request_callback, then confirm it's done and say goodbye.",
+        "shared_tool_ids": [],
+        "tools_mode": "append"
+      }
+    ],
+    "edges": [
+      {
+        "id": "e_greeting_intent",
+        "start_node_id": "greeting",
+        "target": {
+          "type": "node",
+          "node_id": "intent"
+        },
+        "condition": {
+          "type": "default"
+        }
+      },
+      {
+        "id": "e_intent_after_hours",
+        "start_node_id": "intent",
+        "target": {
+          "type": "node",
+          "node_id": "after_hours"
+        },
+        "condition": {
+          "type": "expression",
+          "expression": {
+            "type": "comparison",
+            "op": "==",
+            "left": {
+              "type": "variable",
+              "name": "clinic_mode"
+            },
+            "right": {
+              "type": "string_literal",
+              "value": "after_hours"
+            }
+          }
+        }
+      },
+      {
+        "id": "e_intent_bookings",
+        "start_node_id": "intent",
+        "target": {
+          "type": "node",
+          "node_id": "bookings"
+        },
+        "condition": {
+          "type": "llm",
+          "prompt": "The caller wants to book, move or cancel an appointment."
+        }
+      },
+      {
+        "id": "e_intent_faq",
+        "start_node_id": "intent",
+        "target": {
+          "type": "node",
+          "node_id": "faq"
+        },
+        "condition": {
+          "type": "llm",
+          "prompt": "The caller asks about opening hours, the address, fees or services."
+        }
+      },
+      {
+        "id": "e_intent_escalate",
+        "start_node_id": "intent",
+        "target": {
+          "type": "node",
+          "node_id": "escalate"
+        },
+        "condition": {
+          "type": "llm",
+          "prompt": "The caller asks for a person, is upset, or needs something the assistant can't do."
+        }
+      },
+      {
+        "id": "e_bookings_intent",
+        "start_node_id": "bookings",
+        "target": {
+          "type": "node",
+          "node_id": "intent"
+        },
+        "condition": {
+          "type": "llm",
+          "prompt": "The caller wants something other than booking, moving or cancelling an appointment."
+        }
+      },
+      {
+        "id": "e_bookings_escalate",
+        "start_node_id": "bookings",
+        "target": {
+          "type": "node",
+          "node_id": "escalate"
+        },
+        "condition": {
+          "type": "llm",
+          "prompt": "The caller asks for a person."
+        }
+      },
+      {
+        "id": "e_faq_intent",
+        "start_node_id": "faq",
+        "target": {
+          "type": "node",
+          "node_id": "intent"
+        },
+        "condition": {
+          "type": "llm",
+          "prompt": "The caller wants something other than information about the clinic."
+        }
+      },
+      {
+        "id": "e_faq_escalate",
+        "start_node_id": "faq",
+        "target": {
+          "type": "node",
+          "node_id": "escalate"
+        },
+        "condition": {
+          "type": "llm",
+          "prompt": "The caller asks for a person."
+        }
+      }
+    ]
+  }
+}

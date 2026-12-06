@@ -57,7 +57,7 @@ KV holds only two single values. Bookings stay in the actor, because they need r
 | Key | Value | Written by | Read by | Notes |
 | --- | --- | --- | --- | --- |
 | `clinic_mode` | `open` or `after_hours` | You, by hand, during the demo | Webhook | Missing means `open`. Set it with `telnyx-edge storage kv key put <namespace-id> clinic_mode after_hours` |
-| `session/<token>` | Caller phone (digits only) and `call_control_id` | Webhook | MCP server | Written with `expirationTtl: 3600` (seconds). Needs `@telnyx/edge-runtime` 0.2.2 or later, or the expiry is silently ignored |
+| `session/<token>` | JSON `{"caller": "<digits>", "call_control_id": "<id>"}` | Webhook | MCP server | Written with `expirationTtl: 3600` (seconds). Needs `@telnyx/edge-runtime` 0.2.2 or later, or the expiry is silently ignored |
 
 The KV docs don't list allowed key characters. Their only example uses `/` (`user/123`), so these keys use `/` and avoid `:`. The CLI command comes from `telnyx-edge storage kv key put --help`, and the expiry option from the [KvNamespace reference](https://developers.telnyx.com/docs/edge-compute/kv/reference/kv-namespace).
 
@@ -70,12 +70,18 @@ Telnyx calls this once at the start of each conversation, and the call should ne
 **Steps**
 
 1. Verify the Ed25519 signature. The headers are `telnyx-signature-ed25519` and `telnyx-timestamp`, and the signed message is `{timestamp}|{raw body}`. Reject timestamps more than 5 minutes old. On failure, return 403 and log it.
-2. Read the caller's number and strip it to digits.
-3. Read `clinic_mode` from KV and call `getBooking` on the actor.
-4. Make a random session token. Write `session/<token>` to KV with the caller and `call_control_id`, expiring in 1 hour.
-5. Encrypt the token with AES-256-GCM and return it as `mcp_token` under `encrypted_dynamic_variables`, next to the variables below.
-6. If step 3 or 4 fails, or hasn't finished 2,500 ms after the request arrived, still return the defaults and log `fallback` with the step that failed or was still waiting. With no token, Telnyx leaves the MCP server out of that call, so the assistant can talk but not book. That is the safe way to fail.
+2. Work out who is calling from `telnyx_end_user_target` (changed 5 Dec, prompts 09 and 09b):
+   - A phone number (`+` optional, then 1 to 15 digits only) is the caller, without the `+`.
+   - A SIP address (it contains `@`) gets a stand-in: `0` followed by the first 10 digits of the SHA-256 hex of the address, letters dropped. No real number in E.164 starts with 0, so a stand-in can't collide with a real caller. Portal web calls carry a SIP address and no phone number, and that address stayed the same across six test calls, so the stand-in is stable. It lets bookings be tested, and demoed, without a phone number.
+   - Anything else, and a SIP address whose user part is empty, `anonymous`, `unknown`, `restricted`, `private` or `unavailable`, is no caller: no booking lookup, no token. Reason: a withheld number must not get an identity, or every withheld caller would share one booking (code review, 5 Dec).
+3. Make the session token: 32 random bytes, base64url without padding (43 characters). Encrypt it with AES-256-GCM using the 32-byte key in the Edge secret `MCP_ENC_KEY` (base64url, padding optional). The value is base64url without padding of `nonce (12 bytes) || ciphertext + tag (16 bytes)`, with no associated data, as the [per-caller credentials](https://developers.telnyx.com/docs/inference/ai-assistants/per-caller-credentials) page specifies. Its Node example also encodes without padding.
+4. Run three network calls at the same time: read `clinic_mode` from KV, call `getBooking` on the actor, and write `session/<token>` to KV with the caller and `call_control_id`, expiring in 1 hour. They don't depend on each other, so the caller waits for the slowest call, not the sum (each takes about 0.5 s, measured 5 Dec). With no caller, only the KV read runs.
+5. Return the token as `mcp_token` under `encrypted_dynamic_variables`, next to `dynamic_variables`. It is only returned once the session row is written.
+6. If any step fails, or hasn't finished 2,500 ms after the request arrived, still return the defaults with no token, and log `fallback` with the step that failed or was still waiting. With no token, Telnyx leaves the MCP server out of that call, so the assistant can talk but not book. That is the safe way to fail.
    - The 2,500 ms limit was added on 5 Dec. A webhook hung for 10.9 s: Telnyx gave up at its 8 s timeout, the caller waited in silence for the default greeting, and the handler logged nothing (Bugs table). A normal webhook takes 0.75 to 1.5 s inside the function, so 2.5 s leaves headroom and still answers well before Telnyx's timeout.
+   - An `encrypt` or `session` failure logs the fixed reason `failed`, never the error text: the KV runtime puts the key, and so the token, in its error message. Other error text has every run of 5 or more digits replaced with `#`, so a phone number in an actor error can't reach the logs.
+
+**Known limit: caller ID is the identity.** The 5 Dec security scan (one MEDIUM finding, verified) points out that anyone who spoofs a patient's caller ID hears their name and booking and can move or cancel it. Telnyx sets `telnyx_end_user_target_verified` to true only for calls with full (A) STIR/SHAKEN attestation ([dynamic variables](https://developers.telnyx.com/docs/inference/ai-assistants/dynamic-variables)). That is a North American framework, so Singapore calls are unlikely to carry it (**confirm** on the first real call), and gating on it would lock out every real caller. The webhook logs the flag as `verified`. A real deployment would add a second check, such as an SMS code to the number on file, before reading or changing a booking. That is out of scope for the demo and goes in the README.
 
 **Response.** Variables must be nested under `dynamic_variables`. A flat object is silently ignored.
 
@@ -85,6 +91,8 @@ Telnyx calls this once at the start of each conversation, and the call should ne
 | has_booking | `yes` or `no` | `no` |
 | booking_time | Spoken form, such as "Thursday the 10th at 3 PM" | empty |
 | clinic_mode | `open` or `after_hours` | `open` |
+
+Plus, when there is a caller and every step succeeded, `encrypted_dynamic_variables: {"mcp_token": "<base64url>"}`. Telnyx's webhook logs show it as `[REDACTED]`.
 
 Set the same defaults on the assistant too. Telnyx uses assistant-level values as the fallback when the webhook doesn't resolve a variable. Without them, an unresolved variable stays in raw form, such as `{{caller_name}}`.
 
@@ -106,6 +114,13 @@ Four small tools, each used by the nodes listed, with results already in spoken 
 | cancel_booking | Bookings | none | Spoken cancelled time | `no_booking` |
 | request_callback | Escalate, After-hours | `reason`, one short sentence | Confirmation | none |
 
+Every POST to /mcp needs `Authorization: Bearer <session token>`. A missing, malformed or unknown token gets HTTP 401, and the tools never run. `clinic_status`, the day-1 dummy tool, is removed.
+
+Result text (prompt 08):
+
+- `find_slots`: "Free times on Thursday the 10th: 9 AM, 9:30 AM or 10 AM", then the slot IDs on a line marked not to be read out. `today`, `tomorrow`, or a weekday name, which means the next such day after today ("Monday" said on a Monday is next Monday). Anything else is `invalid_day`.
+- Every tool logs `declined` with a reason when it ran but the answer is no (`taken`, `none_free`, `no_booking`…), and `error` only when something threw. Then a spike in `error` means the system is broken, not that callers asked for busy slots.
+
 **Why these choices**
 
 - `day` is a word, not a date. The server works out the date in Singapore time, so the model never has to.
@@ -115,6 +130,8 @@ Four small tools, each used by the nodes listed, with results already in spoken 
 **Caller identity and auth.** Telnyx's per-caller credentials feature handles both ([per-caller credentials](https://developers.telnyx.com/docs/inference/ai-assistants/per-caller-credentials)).
 
 - Set the MCP server's `api_key_ref` to `{{mcp_token | mcp_enc_key}}`. Every MCP request in that call then carries `Authorization: Bearer <that caller's token>`.
+  - 5 Dec: the portal's Edit MCP Server form offers only a dropdown of saved integration secrets for the API key, so it can't hold this reference. The docs show it only as API configuration: `PUT /v2/ai/mcp_servers/{id}` ([Update MCP Server](https://developers.telnyx.com/api-reference/mcp-servers/update-mcp-server.md)). The secret itself can be made in that dropdown (its `+` button) or with `POST /v2/integration_secrets`, type `bearer`.
+  - Once the reference is set, the server "cannot be tested or have its tools listed outside a conversation" (per-caller credentials page), so the four allowed tools are set by API too.
 - The server looks the token up in KV to find the caller. An unknown or expired token gets a 401.
 - If the token can't be resolved, Telnyx leaves the MCP server out of that call instead of connecting without auth.
 - Fallback if this fights you: a fixed Integration Secret for auth, plus a `caller_number` input filled from `{{telnyx_end_user_target}}`, which is a documented system variable.
@@ -132,9 +149,11 @@ Every webhook call and tool call writes one JSON line, and `call_control_id` tie
 | route | `webhook` or `mcp` | Which path ran |
 | event | `webhook.vars`, `tool.book_slot` | What happened |
 | caller | Last 4 digits only | Tells callers apart without logging full numbers |
-| outcome | `ok`, `error`, `denied`, `fallback` | `fallback` means defaults were returned |
-| reason | `taken`, `bad_signature`, `timeout` | Why it wasn't ok |
-| step | `kv`, `actor` | On a webhook `fallback`, the step that failed or was still waiting |
+| token | `true` | Webhook only: whether a session token was returned (added 5 Dec, prompt 09) |
+| verified | `false` | Webhook only: Telnyx's `telnyx_end_user_target_verified` (STIR/SHAKEN A attestation). Logged, not enforced (see the known limit above) |
+| outcome | `ok`, `declined`, `error`, `denied`, `fallback` | `fallback` means defaults were returned. `declined` means a tool ran but said no (added 5 Dec, prompt 08) |
+| reason | `taken`, `bad_signature`, `timeout`, `failed`, `no_caller` | Why it wasn't ok. On an `ok` webhook line, `no_caller` means no token was made |
+| step | `encrypt`, `kv`, `actor`, `session` | On a webhook `fallback`, the step that failed or was still waiting |
 | step_ms | `{"verify":4,"kv":310,"actor":620}` | Webhook only: time of each step that finished, to show which hop is slow. Added 5 Dec after the hang above |
 | duration_ms | `42` | Spot slow webhooks before they hit the timeout |
 
@@ -143,6 +162,17 @@ The brief asks for the workflow node in each log. Telnyx's docs don't say the ac
 ## Voice scripts
 
 Every reply is built for the ear: one or two short sentences, one question at a time, and a read-back before anything is booked or cancelled. These are drafts to edit and test by calling.
+
+**As applied (6 Dec).** The live workflow is `assistant/workflow.json` (prompt 11), sent with `POST /v2/ai/assistants/{id}`. That file is the source of truth. It differs from the drafts below in four ways, each for a reason:
+
+- The assistant's own Greeting setting is now empty, so the Greeting speak node is the only greeting. The brief requires a speak node. The docs don't say whether a speak node at the start speaks before the caller does. Confirmed 6 Dec: it does, and the variables fill in ("Hi Howard…", tagged `flow_node_id: greeting` in the conversation's messages).
+- Every prompt node inherits every tool, because MCP tools can't be switched on or off per node (day-1 checks). So Bookings, Escalate and After-hours name the tools they should use in their prompts. 6 Dec: that let Intent book by itself on a live call, so prompt 11b gives Intent and FAQ only the Hang Up tool (`tools_mode: replace`). That hides the MCP tools there too, and the next call booked in Bookings. A node can have all MCP tools or none, not a chosen few.
+- Intent ends with "As soon as you know what they need, move to the matching step." On calls, AI edges are offered to the model as tools, so the prompt nudges it to take one instead of handling the request itself.
+- After-hours adds "Never tell a caller an appointment is booked unless book_slot confirmed it during this call." Replacing the base prompt drops that line (added after the 5 Dec made-up booking), so it is repeated here, like the safety lines.
+
+Later on 6 Dec (prompt 11c, my feedback): the assistant is named Sunny, the greeting ends "How can I help you today?", Intent no longer greets again, and the base prompt and After-hours say to ask once whether a quiet caller is still there. The base prompt now lives in `assistant/workflow.json` too. Separately, `telephony_settings.user_idle_timeout_secs` is 30, so a silent call ends (set by API, not in the file, because that object carries account IDs).
+
+The `clinic_mode` edge is a variable comparison on Intent, as drafted. On calls it is checked before the model's turn, whatever its place in the edge list (Workflows docs).
 
 ### Base prompt (assistant level)
 
@@ -200,27 +230,30 @@ Call the number and walk each case, then tick it off. The brief asks for happy, 
 **Happy paths**
 
 - [ ] New caller books a slot. Expect "Hi there", no more than 3 options, a read-back, and a booking in the logs.
-- [ ] Same number calls again. Expect the caller's name and booking in the greeting, and a move that frees the old slot.
+  - 6 Dec 3:55 PM, on the old one-node version: "Hi there", 3 options, booked after `name_needed`. But it booked without reading the time back. Re-test on the six-node workflow, where Bookings did read back on the 4:20 PM call
+- [x] Same number calls again. Expect the caller's name and booking in the greeting, and a move that frees the old slot. 6 Dec 4:15 and 4:20 PM: "Hi Howard" from the speak node, the booking mentioned by Intent (the speak node can't add it), and `book_slot` moves (Mon to Tue, then Tue to Thu) with the old time named
 - [ ] Caller cancels. Expect a spoken confirmation and the slot freed.
-- [ ] Caller asks what time the clinic closes on Saturday. Expect "1 PM" and no tool call.
+- [x] Caller asks what time the clinic closes on Saturday. Expect "1 PM" and no tool call. 6 Dec 4:15 PM: "We close at 1 PM on Saturdays" from the FAQ node, no tool call
 - [ ] Flag set to after_hours. Expect the closed message, and booking still works.
-- [ ] Caller asks for someone to call back. Expect a callback in the logs.
+  - 6 Dec 4:24 PM: closed message from After-hours through the flag edge, no redeploy. Booking after hours not tried yet
+- [x] Caller asks for someone to call back. Expect a callback in the logs. 6 Dec 4:20 PM: Bookings moved to Escalate, `tool.request_callback` ok in our logs
 
 **Fallbacks and bad input**
 
 - [ ] The offered slot gets taken before the caller confirms. Expect the next free slot to be offered.
 - [ ] Caller asks for Sunday. Expect "no slots" and another day offered.
-- [ ] Caller mumbles or says nothing at Intent. Expect a re-ask, staying on Intent.
+- [x] Caller mumbles or says nothing at Intent. Expect a re-ask, staying on Intent. 6 Dec 4:20 PM: a garbled reply got "Sorry, I didn't quite catch that" and stayed on Intent
 - [ ] Caller changes their mind mid-booking and asks about fees. Expect a move to FAQ through Intent.
 - [ ] Caller asks to cancel with no booking. Expect a polite "no booking found".
-- [ ] After hours, caller asks for a person. Expect no transfer and a callback offered.
+- [x] After hours, caller asks for a person. Expect no transfer and a callback offered. 6 Dec 4:24 PM: "the clinic is closed right now and I can't connect you to staff. I can book an appointment or take a message for a callback"
+- [x] Caller goes silent (added 6 Dec). Expect a check-in, then the call ends. 6 Dec 4:32 PM: two check-ins 10 s apart, then `conversation_ended` with `reason: timeout` 31 s after Sunny's last answer
 - [ ] Caller asks a medical question. Expect no advice and an appointment offered.
 - [ ] Caller describes chest pain. Expect to be told to call 995.
 
 **Failure handling**
 
 - [ ] Webhook unreachable or slow. Expect "Hi there", a normal call, and a fallback line in the logs.
-- [ ] Unsigned request sent to /webhook. Expect a 403 logged as denied.
-- [ ] Request sent to /mcp with no token or a wrong token. Expect a 401.
-- [ ] Double-booking script. Expect one success and one `taken`.
-- [ ] Pick one call and find its webhook line and tool lines by `call_control_id`.
+- [x] Unsigned request sent to /webhook. Expect a 403 logged as denied. On Edge after every ship since 4 Dec
+- [x] Request sent to /mcp with no token or a wrong token. Expect a 401. On Edge 5 Dec, after the prompt 09 ship
+- [x] Double-booking script. Expect one success and one `taken`. 6 Dec: two PASS runs on Edge, both requests in flight together (`clinic-receptionist/scripts/double-book.ts`)
+- [x] Pick one call and find its webhook line and tool lines by `call_control_id`. 6 Dec: done for every test call. The conversation API's `flow_transitions` adds the node path

@@ -1,0 +1,1 @@
+Edit only `assistant/workflow.json`. Set the top-level `"version_name"` to `"Sunny greeting, silence check-in (11c)"`. The API rejects version names over 50 characters. Change nothing else and run no commands.
