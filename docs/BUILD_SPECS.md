@@ -80,7 +80,7 @@ Telnyx calls this once at the start of each conversation, and the call should ne
 5. Return the token as `mcp_token` under `encrypted_dynamic_variables`, next to `dynamic_variables`. It is only returned once the session row is written.
 6. If any step fails, or hasn't finished 4,000 ms after the request arrived, still return the defaults with no token, and log `fallback` with the step that failed or was still waiting. With no token, Telnyx leaves the MCP server out of that call, so the assistant can talk but not book. That is the safe way to fail.
    - The 2,500 ms limit was added on 5 Dec. A webhook hung for 10.9 s: Telnyx gave up at its 8 s timeout, the caller waited in silence for the default greeting, and the handler logged nothing (Bugs table). A normal webhook takes 0.75 to 1.5 s inside the function, so 2.5 s left headroom and still answered well before Telnyx's timeout.
-   - Raised to 4,000 ms on 6 Dec (prompt 16). Since tokens arrived, a fallback costs the call every booking tool, and call 7's webhook took 2,231 ms. 4 s still answers well inside Telnyx's 8 s.
+   - Raised to 4,000 ms on 6 Dec (prompt 16). Since tokens arrived, a fallback costs the call every booking tool, and call 6's webhook took 2,231 ms. 4 s still answers well inside Telnyx's 8 s.
    - An `encrypt` or `session` failure logs the fixed reason `failed`, never the error text: the KV runtime puts the key, and so the token, in its error message. Other error text has every run of 5 or more digits replaced with `#`, so a phone number in an actor error can't reach the logs.
 
 **Known limit: caller ID is the identity.** The 5 Dec security scan (one MEDIUM finding, verified) points out that anyone who spoofs a patient's caller ID hears their name and booking and can move or cancel it. Telnyx sets `telnyx_end_user_target_verified` to true only for calls with full (A) STIR/SHAKEN attestation ([dynamic variables](https://developers.telnyx.com/docs/inference/ai-assistants/dynamic-variables)). That is a North American framework, so Singapore calls are unlikely to carry it (**confirm** on the first real call), and gating on it would lock out every real caller. The webhook logs the flag as `verified`. A real deployment would add a second check, such as an SMS code to the number on file, before reading or changing a booking. That is out of scope for the demo and goes in the README.
@@ -159,7 +159,7 @@ Every webhook call and tool call writes one JSON line, and `call_control_id` tie
 | step_ms | `{"verify":4,"kv":310,"actor":620}` | Webhook only: time of each step that finished, to show which hop is slow. Added 5 Dec after the hang above |
 | duration_ms | `42` | Spot slow webhooks before they hit the timeout |
 
-The brief asks for the workflow node in each log. Telnyx's docs don't say the active node is sent to the webhook or the MCP server, so the tool name stands in for it, since each tool belongs to known nodes.
+The brief asks for the workflow node in each log. Telnyx's docs don't say the active node is sent to the webhook or the MCP server. The first plan was to let the tool name stand in for the node, since each tool belonged to known nodes. That stopped holding on 6 Dec, when MCP tools turned out to run in every node (Bugs table). The node comes from the Conversations API instead: `flow_transitions` per call and `flow_node_id` per message. Each conversation's metadata carries `call_control_id` (checked 6 Dec), the same ID on every log line here, so one ID joins the node path to the webhook and tool lines.
 
 ## Voice scripts
 
@@ -179,6 +179,8 @@ Prompt 11e (6 Dec, after the 4:57 and 4:59 PM calls): the clinic facts and "each
 Prompt 11f (6 Dec, after the 5:22 PM webhook-down call): the base prompt and After-hours say never to tell a caller a callback is arranged unless `request_callback` confirmed it. If one can't be saved, Sunny says so and asks them to ring the clinic during opening hours.
 
 Prompt 11g (6 Dec, after the 5:35 PM call): the base prompt and After-hours carry the booking on file at call start (`{{has_booking}}`, `{{booking_time}}`), so every step can answer "do I have a booking?". Both also say to speak one short acknowledgement before calling a tool. Separately, `voice_settings.tool_call_audio` plays a typing sound (volume 0.3) while any tool runs.
+
+Delayed filler (7 Dec): the assistant's `mcp_messages` holds one message, `{"type": "request_response_delayed", "content": "Sorry, this is taking a little longer. I'm still on it.", "timing_ms": 3000}`. It is meant to play only when an MCP tool is still running after 3 s. There is no `request_start` message, because the prompt already has Sunny say one line before each tool call. `mcp_messages` isn't in Telnyx's docs or API spec; the shape is the documented one for a webhook tool's filler messages, and the API stored it as sent. Whether it is spoken on a slow call is **confirm**.
 
 Prompt 14 (6 Dec, after the 7:25 PM webhook-down call): when `{{has_booking}}` is `unknown`, the base prompt and After-hours say Sunny can't look up or change appointments on this call, and ask the caller to ring the clinic during opening hours.
 

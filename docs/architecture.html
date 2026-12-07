@@ -63,7 +63,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line)}
 <main>
 <h1>Clinic receptionist: how one call flows</h1>
 <p class="lede">A Telnyx AI Assistant answers the phone for Sunrise Family Clinic. Our Edge function gives it the caller's context and four booking tools, and KV and one actor hold the state.</p>
-<p class="note">Status as of 5 Dec 2026. Sources: docs/BUILD_SPECS.md.</p>
+<p class="note">Status as of 7 Dec 2026. Sources: README.md and docs/BUILD_SPECS.md.</p>
 <nav class="links" aria-label="Sections"><a href="#overview">Big picture</a><a href="#journey">One call, step by step</a><a href="#workflow">Workflow</a><a href="#brief">Brief vs build</a></nav>
 
 <section id="overview">
@@ -76,7 +76,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line)}
 <defs><marker id="a1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
 <rect class="box" x="235" y="20" width="210" height="56" rx="8"/>
 <text class="th" x="340" y="39" text-anchor="middle" dominant-baseline="central">Caller</text>
-<text class="ts" x="340" y="57" text-anchor="middle" dominant-baseline="central">Dials the clinic number</text>
+<text class="ts" x="340" y="57" text-anchor="middle" dominant-baseline="central">Portal web call (no number)</text>
 <line x1="340" y1="76" x2="340" y2="117" class="arr" marker-end="url(#a1)"/>
 <g class="c-purple"><rect x="40" y="120" width="600" height="124" rx="20"/>
 <text class="th" x="340" y="142" text-anchor="middle" dominant-baseline="central">Telnyx AI Assistant</text>
@@ -144,7 +144,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line)}
 <line x1="340" y1="76" x2="340" y2="117" class="arr" marker-end="url(#a3)"/>
 <g class="c-purple"><rect x="235" y="120" width="210" height="56" rx="8"/>
 <text class="th" x="340" y="139" text-anchor="middle" dominant-baseline="central">Intent</text>
-<text class="ts" x="340" y="157" text-anchor="middle" dominant-baseline="central">Prompt node, no tools</text></g>
+<text class="ts" x="340" y="157" text-anchor="middle" dominant-baseline="central">Prompt node, routes the call</text></g>
 <path d="M340 176 L340 200" class="arr"/>
 <path d="M115 200 L565 200" class="arr"/>
 <line x1="115" y1="200" x2="115" y2="247" class="arr" marker-end="url(#a3)"/>
@@ -160,24 +160,25 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line)}
 <text class="ts" x="115" y="287" text-anchor="middle" dominant-baseline="central">Replaces prompt</text></g>
 <g class="c-purple"><rect x="200" y="250" width="130" height="56" rx="8"/>
 <text class="th" x="265" y="269" text-anchor="middle" dominant-baseline="central">Bookings</text>
-<text class="ts" x="265" y="287" text-anchor="middle" dominant-baseline="central">3 booking tools</text></g>
+<text class="ts" x="265" y="287" text-anchor="middle" dominant-baseline="central">Book, move, cancel</text></g>
 <g class="c-purple"><rect x="350" y="250" width="130" height="56" rx="8"/>
 <text class="th" x="415" y="269" text-anchor="middle" dominant-baseline="central">FAQ</text>
-<text class="ts" x="415" y="287" text-anchor="middle" dominant-baseline="central">No tools</text></g>
+<text class="ts" x="415" y="287" text-anchor="middle" dominant-baseline="central">Hours, address, fee</text></g>
 <g class="c-purple"><rect x="500" y="250" width="130" height="56" rx="8"/>
 <text class="th" x="565" y="269" text-anchor="middle" dominant-baseline="central">Escalate</text>
-<text class="ts" x="565" y="287" text-anchor="middle" dominant-baseline="central">Callback tool</text></g>
+<text class="ts" x="565" y="287" text-anchor="middle" dominant-baseline="central">Saves a callback</text></g>
 <text class="ts" x="50" y="340" dominant-baseline="central">Solid arrow: a check on clinic_mode, made before the AI replies.</text>
 <text class="ts" x="50" y="362" dominant-baseline="central">Dashed arrows: the AI decides from what the caller said.</text>
-<text class="ts" x="50" y="384" dominant-baseline="central">Bookings and FAQ can go back to Intent or on to Escalate. After-hours has no way out.</text>
+<text class="ts" x="50" y="384" dominant-baseline="central">Bookings and FAQ can go back to Intent or on to Escalate. After-hours and Escalate have no way out.</text>
 </svg>
 </div>
 <p>The after-hours route is a plain value check, so flipping one KV value changes the call path with no redeploy and no reliance on the AI. The other three routes are AI decisions, because they depend on what the caller says.</p>
+<p>A node's own tool settings don't cover MCP tools (found on a 6 Dec call), so every node can call the booking tools. Each tool checks its own rules on the server, and the node prompts say when to hand off.</p>
 </section>
 
 <section id="brief">
 <h2>What the brief asks for, and where we stand</h2>
-<p>The hard part, getting Edge, KV, the actor, the crypto and MCP all working, is proven. What's left is filling them in.</p>
+<p>Every piece is built and was proven on live calls on 6 Dec. Two requirements are only partly met: there is no phone number, and the workflow node comes from Telnyx's Conversations API, not from our own log lines.</p>
 <div class="scroll">
 <table class="stack">
 <thead><tr><th>Brief requirement</th><th>How we meet it</th><th>Status</th></tr></thead>
@@ -191,25 +192,25 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line)}
 <script>
 {
 const S=[
-{where:'Phone network, then Telnyx',title:'The caller dials the clinic',st:'todo',stt:'Number on order',lines:['They ring the clinic’s Singapore number. Telnyx answers and starts the AI Assistant.','On Trial, only the verified phone can call in, so I place the demo calls.','Until the number clears its checks (about 72 hours), the portal’s web test call stands in.']},
-{where:'Telnyx sends POST /webhook',title:'Before speaking, Telnyx asks our webhook about the caller',st:'partial',stt:'Signature check live',lines:['It sends a signed request with the caller’s number and the call’s call_control_id.','It waits only up to the webhook timeout. The default is 1.5 s, and we’ll raise it, because our first call after a fresh ship took about 1.5 s.','If no answer comes back in time, the call carries on with default values.']},
-{where:'/webhook, then KV and the actor',title:'The webhook builds the caller’s context',st:'partial',stt:'Partly live',log:'{"route":"webhook","event":"webhook.vars","outcome":"ok","caller":"4567","duration_ms":42}',lines:['Checks the Ed25519 signature, and rejects anything unsigned, forged or stale.','Reads the clinic_mode flag from KV, and asks the actor whether this number has a booking.','Makes a one-hour session token and saves it in KV. Returns it encrypted, along with caller_name, has_booking, booking_time and clinic_mode.']},
-{where:'Workflow: Greeting (speak node)',title:'The greeting is read out word for word',st:'todo',stt:'Portal setup',lines:['“Hi {{caller_name}}, thanks for calling Sunrise Family Clinic. You’re speaking with the clinic’s AI assistant, and this call may be recorded.”','A returning caller hears their name. A new caller, or a failed webhook, gets “Hi there”.','It’s a speak node because the AI disclosure must be said exactly.']},
-{where:'Workflow: Intent (prompt node)',title:'Intent decides where the call goes',st:'todo',stt:'Portal setup',lines:['First a variable check, with no AI guessing: if clinic_mode is after_hours, go to After-hours.','Otherwise the AI picks: book, move or cancel goes to Bookings; hours, address or fees to FAQ; asking for a person to Escalate.','If the caller already has a booking, Intent mentions it and asks whether to keep, move or cancel it.']},
-{where:'Telnyx sends POST /mcp, then KV and the actor',title:'Bookings calls an MCP tool',st:'partial',stt:'Server live, tools to build',log:'{"route":"mcp","event":"tool.find_slots","outcome":"ok","caller":"4567","duration_ms":120}',lines:['The caller asks for tomorrow afternoon, so the model calls find_slots with day set to tomorrow.','Telnyx adds the caller’s token as a Bearer header. The server looks it up in KV to learn who’s calling, so the AI never handles phone numbers.','The actor returns up to three free times, already in spoken form.']},
-{where:'/mcp, then the ClinicCalendar actor',title:'The booking is written safely',st:'todo',stt:'To build',log:'{"route":"mcp","event":"tool.book_slot","outcome":"ok","caller":"4567","duration_ms":95}',lines:['The assistant reads the time back and waits for a clear yes, then calls book_slot.','The actor runs one request at a time, so checking the slot and saving the booking can’t be interrupted.','If two callers want the same slot, one gets it. The other hears it’s taken and is offered the next free time.']},
-{where:'Workflow, back to the caller',title:'The final reply',st:'todo',stt:'Needs steps 4 to 7',lines:['“You’re booked for Thursday the 10th at 3 PM. Is there anything else?” The caller says no and the call ends.','Every step logged one line with the same call_control_id, so the whole call can be traced in telnyx-edge logs.','Next time this number calls, the greeting uses their name and their booking.']}
+{where:'Telnyx portal, then Telnyx',title:'The caller starts a call',st:'partial',stt:'Web call only',lines:['The demo uses the portal’s “Call your assistant” web call. Telnyx answers and starts the AI Assistant.','There is no phone number (a 6 Dec decision). A Singapore number needs company documents and about 72 hours of checks, and a Trial account only takes calls from its own verified number.','A web call arrives as a SIP address, which the webhook turns into a stable stand-in caller.']},
+{where:'Telnyx sends POST /webhook',title:'Before speaking, Telnyx asks our webhook about the caller',st:'live',stt:'Live',lines:['It sends a signed request with the caller’s number and the call’s call_control_id.','Telnyx waits up to 8 s, the assistant’s webhook timeout. Our own code answers within 4 s whatever happens.','If no answer comes back in time, the call carries on with default values and no booking tools.']},
+{where:'/webhook, then KV and the actor',title:'The webhook builds the caller’s context',st:'live',stt:'Live',log:'{"route":"webhook","event":"webhook.vars","outcome":"ok","caller":"4567","duration_ms":691,"step_ms":{"verify":13,"encrypt":4,"kv":340,"session":474,"actor":650},"token":true}',lines:['Checks the Ed25519 signature, and rejects anything unsigned, forged or stale.','Reads the clinic_mode flag from KV, and asks the actor whether this caller has a booking.','Makes a one-hour session token and saves it in KV. Returns it encrypted, along with caller_name, has_booking, booking_time and clinic_mode.']},
+{where:'Workflow: Greeting (speak node)',title:'The greeting is read out word for word',st:'live',stt:'Live',lines:['“Hi {{caller_name}}, thanks for calling Sunrise Family Clinic. I’m Sunny, the clinic’s AI assistant, and this call may be recorded. How can I help you today?”','A returning caller hears their name. A new caller, or a failed webhook, gets “Hi there”.','It’s a speak node because the AI disclosure must be said exactly.']},
+{where:'Workflow: Intent (prompt node)',title:'Intent decides where the call goes',st:'live',stt:'Live',lines:['First a variable check, with no AI guessing: if clinic_mode is after_hours, go to After-hours.','Otherwise the AI picks: book, move or cancel goes to Bookings; hours, address or fees to FAQ; asking for a person to Escalate.','If the caller already has a booking, Intent mentions it.']},
+{where:'Telnyx sends POST /mcp, then KV and the actor',title:'Bookings calls an MCP tool',st:'live',stt:'Live',log:'{"route":"mcp","event":"tool.find_slots","outcome":"ok","caller":"4567","duration_ms":120}',lines:['The caller asks for tomorrow, so the model calls find_slots with day set to tomorrow.','Telnyx adds the caller’s token as a Bearer header. The server looks it up in KV to learn who’s calling, so the AI never handles phone numbers.','The actor returns up to three free times, already in spoken form.']},
+{where:'/mcp, then the ClinicCalendar actor',title:'The booking is written safely',st:'live',stt:'Live',log:'{"route":"mcp","event":"tool.book_slot","outcome":"ok","caller":"4567","duration_ms":95}',lines:['The assistant reads the time back and waits for a clear yes, then calls book_slot.','The actor runs one request at a time, so checking the slot and saving the booking can’t be interrupted.','If two callers want the same slot, one gets it and the other is told it’s taken. scripts/double-book.ts shows this on the live function.']},
+{where:'Workflow, back to the caller',title:'The final reply',st:'live',stt:'Live',lines:['“You’re booked for Thursday the 10th at 3 PM. Is there anything else?” The caller says no and the call ends.','Every step logged one line with the same call_control_id, so the whole call can be traced in telnyx-edge logs.','Next time this caller rings, the greeting uses their name, and Sunny can read out their booking.']}
 ];
 const R=[
-['1. Workflow with a speak node, prompt nodes and conditional edges, callable by phone','6 nodes: Greeting is the speak node, plus a flag edge and AI edges','Portal setup not started. Singapore number on order'],
-['2. Custom MCP server, at least 3 tools','/mcp with find_slots, book_slot, cancel_booking, request_callback','Server live with one test tool. The 4 real tools are still to build'],
-['3. Dynamic variables from an Edge webhook that affect routing','caller_name, has_booking, booking_time, clinic_mode. clinic_mode drives the after-hours edge','Webhook live with the signature check. Booking lookup and token still to build'],
-['4a. Edge Function shipped with telnyx-edge ship','One project serving /webhook and /mcp','Done and live'],
-['4b. KV','clinic_mode flag and one-hour session tokens','Flag proven on Edge. Tokens still to build'],
-['4c. Stateful Actor doing a safe read-then-write','ClinicCalendar books a slot only if it’s still free','Actor proven on Edge. Booking methods still to build'],
-['5. Observability','One JSON log line per request, call_control_id across the call, telnyx-edge metrics, a real bug story','Logs live, and the bug log is started'],
-['6. All code written by Telnyx models via OpenCode','MiniMax-M3 writes every change from saved prompts','On track, prompts 01 to 05'],
-['7. Public URLs, docs, a number reviewers can call','Live Edge URL, plus a README to write','URL live. Reviewers can’t dial in on Trial, so I place the calls']
+['1. Workflow with a speak node, prompt nodes and conditional edges, callable by phone','6 nodes: Greeting is the speak node, plus a flag edge and AI edges','Live on portal web calls. Not met: no phone number'],
+['2. Custom MCP server, at least 3 tools','/mcp with find_slots, book_slot, cancel_booking, request_callback','Live. All four ran on calls on 6 Dec'],
+['3. Dynamic variables from an Edge webhook that affect routing','caller_name, has_booking, booking_time, clinic_mode. clinic_mode drives the after-hours edge','Live. Flipping the flag sent the next call to After-hours with no redeploy'],
+['4a. Edge Function shipped with telnyx-edge ship','One project serving /webhook and /mcp','Live'],
+['4b. KV','clinic_mode flag and one-hour session tokens','Live. Flag flipped on a call, tokens proven across two calls'],
+['4c. Stateful Actor doing a safe read-then-write','ClinicCalendar books a slot only if it’s still free','Live. The double-booking test passed twice on Edge'],
+['5. Observability','One JSON log line per request, call_control_id across the call, per-step timings, telnyx-edge metrics, a real bug story','Partly met. The workflow node comes from Telnyx’s Conversations API, joined by call_control_id'],
+['6. All code written by Telnyx models via OpenCode','MiniMax-M3 wrote every code change from saved prompts','Done: 27 prompts'],
+['7. Public URLs, docs, a number reviewers can call','Live Edge URLs and the README','Partly met. No phone number']
 ];
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
 const rows=document.getElementById('rows');

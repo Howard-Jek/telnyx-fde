@@ -68,13 +68,13 @@ The numbering follows the requirements table in `docs/architecture.html`.
 | # | Requirement | What was built | Evidence |
 | --- | --- | --- | --- |
 | 1 | Workflow with a speak node, prompt nodes and conditional edges, callable by phone | Six nodes: a Greeting speak node and five prompt nodes, with AI edges and a variable-comparison edge on `clinic_mode` | Portal calls on 6 Dec walked Greeting → Intent → Bookings → Escalate, Intent → FAQ, and Intent → After-hours, read from each conversation's `flow_transitions`. **Not met: no phone number** (see above) |
-| 2 | Custom MCP server with at least 3 tools | `/mcp` with `find_slots`, `book_slot`, `cancel_booking`, `request_callback`, authenticated per caller | Live calls on 6 Dec ran `find_slots`, `book_slot` (a new booking and moves) and `request_callback`. `cancel_booking` was tested on Edge with test sessions on 5 Dec |
+| 2 | Custom MCP server with at least 3 tools | `/mcp` with `find_slots`, `book_slot`, `cancel_booking`, `request_callback`, authenticated per caller | Live calls on 6 Dec ran all four: `find_slots`, `book_slot` (a new booking and moves), `cancel_booking` (call 12) and `request_callback` |
 | 3 | Dynamic variables from an Edge webhook that affect routing | `caller_name`, `has_booking`, `booking_time`, `clinic_mode`. `clinic_mode` drives the after-hours edge | A returning caller was greeted "Hi Howard". Setting `clinic_mode` to `after_hours` sent the next call to After-hours with no redeploy (6 Dec, 4:24 PM) |
-| 4a | Edge Function, shipped with `telnyx-edge ship` | One project serving `/webhook` and `/mcp` | Live. The last ship took 56 s |
+| 4a | Edge Function, shipped with `telnyx-edge ship` | One project serving `/webhook` and `/mcp` | Live. The last ship (6 Dec, 8:02 PM) took 55 s |
 | 4b | KV | The `clinic_mode` flag, and one-hour session tokens that map a caller's token to their number | Flag flipped live. Tokens proven: booked on one call, greeted by name on the next (6 Dec) |
 | 4c | Stateful Actor doing a read-then-write that would otherwise need a lock | `ClinicCalendar` books a slot only if it is still free, and moves a booking in one step | `scripts/double-book.ts` passed twice on Edge: both requests in flight together, one `ok`, one `taken` (6 Dec) |
-| 5 | Observability | One JSON log line per request, joined by `call_control_id`, with per-step timings; `telnyx-edge metrics`; a real bug found from the logs | See [Observability](#observability) and [One thing that broke](#one-thing-that-broke) |
-| 6 | All code written by Telnyx models through OpenCode | MiniMax-M3 wrote every change, from 17 saved prompts | `docs/prompts/` |
+| 5 | Observability | One JSON log line per request, joined by `call_control_id`, with per-step timings; `telnyx-edge metrics`; a real bug found from the logs. The brief asks for caller, node and outcome on each webhook log line. Caller and outcome are there. The node isn't: the webhook runs once, before any node, and Telnyx's docs don't say the node is sent with MCP requests (**confirm**). The node path comes from Telnyx's Conversations API, joined by the same `call_control_id` | See [Observability](#observability) and [One thing that broke](#one-thing-that-broke) |
+| 6 | All code written by Telnyx models through OpenCode | MiniMax-M3 wrote every code change, from 27 saved prompts | `docs/prompts/` |
 | 7 | Public URLs, docs and a number reviewers can call | Public Edge URLs, this README | **Partly met.** No number (see above) |
 
 ## The workflow
@@ -90,7 +90,7 @@ The live workflow is exactly `assistant/workflow.json`. It was sent with `POST /
 | Escalate | Prompt | Appends | All MCP tools | Takes a one-line reason and saves a callback with `request_callback` |
 | After-hours | Prompt | **Replaces** the base prompt | All MCP tools | Says the clinic is closed once, can book or take a message, never promises a transfer |
 
-After-hours replaces the base prompt because its job is different, and a script you fully control is safer there. The cost is that the safety lines (no medical advice, call 995 in an emergency, never confirm a booking a tool didn't confirm) have to be repeated in it.
+**Append or replace.** Append is the default, because the shared rules (no medical advice, call 995 in an emergency, read the time back, never claim what a tool didn't confirm) have to reach every node. After-hours replaces the base prompt so that its very first line says the clinic is closed, instead of adding that after twenty sentences written for an open clinic. Replacing has a cost, and this build paid it. The first After-hours prompt was a hand-kept copy of the base prompt, and a review of the 6 Dec calls found it had drifted: its "only say it's done if a tool says so" rule covered booking but not cancelling, though `cancel_booking` can run there. Since prompt 15, After-hours is a new opening followed by the base prompt word for word, and each update since then was checked by script to confirm the two still match.
 
 | Edge | Condition |
 | --- | --- |
@@ -122,7 +122,7 @@ After-hours and Escalate have no outgoing edges, so an after-hours call can't lo
 3. The MCP server's `api_key_ref` is `{{mcp_token | mcp_enc_key}}`. Telnyx decrypts the token and sends it as `Authorization: Bearer <token>` on every MCP request in that call.
 4. `/mcp` looks the token up in KV to find the caller. A missing or unknown token gets `401`, and no tool runs.
 
-If the webhook fails, there is no token. The per-caller credentials docs say Telnyx then leaves the MCP server out of the whole call, so the assistant can still talk but can't book. That is the safe way to fail for bookings. Tested live on 6 Dec with the webhook pointed at a dead URL: Telnyx got a 404, the call greeted "Hi there" though the caller had a booking, and not one request reached `/mcp` for the whole call, so nothing could be booked or changed. One gap it found: Sunny then promised a callback she had no tool to save (see Known limits).
+If the webhook fails, there is no token. The per-caller credentials docs say Telnyx then leaves the MCP server out of the whole call, so the assistant can still talk but can't book. That is the safe way to fail for bookings. Tested live on 6 Dec with the webhook pointed at a dead URL: Telnyx got a 404, the call greeted "Hi there" though the caller had a booking, and not one request reached `/mcp` for the whole call, so nothing could be booked or changed. One gap it found: Sunny then promised a callback she had no tool to save. Prompt 11f's fix didn't hold on the next webhook-down call (she offered a callback twice), prompt 15b tied the offer to the tool actually being there, and the call after that passed (Bugs table in my build notes).
 
 ## Dynamic variables
 
@@ -171,6 +171,8 @@ Commands: `telnyx-edge logs clinic-receptionist --tail` streams live, `--since 1
 
 Order a call's events by `call_control_id` and each request's `duration_ms`, not by comparing `ts` across lines: on one call, a `/mcp` line was stamped 0.3 s before the webhook line that created its token, so the servers' clocks differ.
 
+**Which node was the call in?** The brief asks for the node on each log line. Telnyx calls `/webhook` once, at `assistant.initialization`, before any node runs, so the webhook line has no node to log. Telnyx's docs don't say the node is sent with MCP requests either (**confirm**). The node path is in the Conversations API instead: `flow_transitions` for the call, and `flow_node_id` on each message. Each conversation's metadata carries the same `call_control_id` as our log lines, so that one ID joins a call's path through the workflow to its webhook, KV, actor and tool lines. That join also covers the brief's distributed-tracing stretch goal (Assistant → Function → KV/Actor → MCP) with an ID the platform already provides.
+
 **How would you know, within a minute, that it broke? What would you look at first?**
 
 1. `telnyx-edge metrics` shows webhook errors, 403s, or response times close to the timeout.
@@ -183,23 +185,24 @@ There is no automatic alert yet. A real deployment would push logs out with `tel
 
 ## One thing that broke
 
-**Symptom (5 Dec, 3:25 PM).** A test call greeted "Hi there" instead of the caller's name, 12 seconds after it was answered.
+**Symptom (5 Dec, 3:25 PM).** A test call greeted "Hi there", the default, instead of the value the webhook should have supplied (that day a test counter, "caller number N"). The greeting came 12 seconds after the call was answered.
 
 **Signal.** The portal's webhook log for that call showed status 0, an empty response and 8,064 ms. The Edge invocation log showed `/webhook` ran 10,895 ms and returned 0 bytes. The runtime log had "context canceled" and no `webhook.vars` line at all. The webhooks just before took 752 and 914 ms.
 
-**Cause.** After the signature check, the handler waited on a KV read and then an actor call with no time limit, and only logged once it finished. One of those calls hung. Telnyx gave up at 8 s and the request was cancelled, so nothing was logged. Which of the two hung couldn't be proven, because nothing was logged.
+**Cause.** After the signature check, the handler waited on a KV read and then an actor call with no time limit, and only logged once it finished. Most likely one of those calls hung. Telnyx gave up at 8 s and the request was cancelled, so nothing was logged. Which of the two hung couldn't be proven, because nothing was logged.
 
-**Fix.** Prompt 07 gave both calls a shared 2.5 s deadline. When it runs out, the webhook returns the defaults and logs `fallback` with the step still waiting, and every line now carries `step_ms`. Local test: 17 of 17. Live check the same afternoon: `ok` in 976 ms.
+**Fix.** Prompt 07 gave both calls a shared 2.5 s deadline. When it runs out, the webhook returns the defaults and logs `fallback` with the step still waiting, and every webhook line that gets past the signature check now carries `step_ms`. Local test: 17 of 17. Live check the same afternoon: `ok` in 976 ms.
 
 The full trail is in the Bugs table in my build notes. Code review and local tests caught four more bugs before any caller hit them, including a KV error message that would have written a session token into the logs, and withheld callers who would all have shared one identity.
 
 ## Built with Telnyx inference through OpenCode
 
-- **Model:** `telnyx/MiniMaxAI/MiniMax-M3-MXFP8`, through the `@telnyx/opencode` plugin, for all 17 prompts.
+- **Model:** `telnyx/MiniMaxAI/MiniMax-M3-MXFP8`, through the `@telnyx/opencode` plugin, for all 27 prompts.
 - **Prompts:** every change has a saved prompt in [docs/prompts/](docs/prompts/), run with `docs/prompts/run.sh <model> <prompt-file>`. That includes `assistant/workflow.json` and the double-booking script.
 - **Builder rules:** [AGENTS.md](AGENTS.md) tells the model to edit only the files a prompt names and never print secrets.
 - **Locked shell:** [.opencode/opencode.json](.opencode/opencode.json) denies every shell command except exactly `cd clinic-receptionist`, `npm run typecheck` and `npm install`. So it can't ship or push, and under `opencode run` it can't read outside the repo either.
 - **Review:** each prompt's output was reviewed and tested before shipping. The local tests used fake storage and a pinned clock, and were run from scratch files that are not in this repo. What each model run got right and wrong is in the Models table in my build notes.
+- **What Claude did.** I used Claude (Anthropic) alongside OpenCode. The brief says the solution must be built with Telnyx Inference through OpenCode, and that other tools are welcome "to compare". Claude's part here was wider than comparing, so this is all of it. Claude helped write the specs in `docs/BUILD_SPECS.md`, the OpenCode prompts, this README and the other docs, the OpenCode rules, and the throwaway local tests. It also reviewed each diff, read the logs, and applied the assistant settings through the Telnyx API. That is why the commits carry a Claude co-author line. It wrote none of the solution code: the TypeScript in `clinic-receptionist/`, the double-booking script and `assistant/workflow.json` all came from MiniMax-M3 through OpenCode, each from a saved prompt, on top of the `telnyx-edge new-func` scaffold.
 
 ## Known limits, and what a real clinic would need next
 
@@ -207,8 +210,7 @@ The full trail is in the Bugs table in my build notes. Code review and local tes
 - **No phone number**, so reviewers can't dial in (see "How to try it").
 - **Demo data.** One doctor, fixed 30-minute slots, today plus the next 7 days, and an invented clinic, address and fee.
 - **MCP tools reach every node**, whatever the node's tool settings (see the workflow section). The tools check their own rules on the server, and the prompts steer when they're used.
-- **Slow or failed KV reads.** On 6 Dec, 4 of 143 `/mcp` requests failed reading the caller's session from KV, two of them after about 5.5 s in `me-central-1`. Telnyx sends `/mcp` from four regions, and each KV read is an HTTP call from there to Telnyx's KV service. Telnyx ignored our 503 and waited out its 15 s tool timeout, so the caller heard silence. `/mcp` now limits each read to 2 s, retries once, and on a second failure answers with an error Telnyx can match to its request. A typing sound and a spoken acknowledgement cover the wait. Why the reads fail, and whether Telnyx now stops waiting on a double failure, are **confirm**.
-- **A callback promised with the webhook down.** With no token there are no MCP tools, so `request_callback` can't run, yet Sunny said the clinic would call back (6 Dec test call). Prompt 11f (applied 6 Dec) stops that claim and asks the caller to ring back in opening hours instead. Re-tested with the webhook down: it now works.
+- **Slow or failed KV reads.** On 6 Dec, 4 of 143 `/mcp` requests failed reading the caller's session from KV, two of them after 5.5 s and 5.9 s in `me-central-1`. Telnyx sends `/mcp` from four regions, and each KV read is an HTTP call from there to Telnyx's KV service. Telnyx ignored our 503 and waited out its 15 s tool timeout, so the caller heard silence. `/mcp` now limits each read to 2 s, retries once, and on a second failure answers with an error Telnyx can match to its request. Three things cover the wait: a spoken acknowledgement before each tool call, a typing sound (`voice_settings.tool_call_audio`), and since 7 Dec a filler line that plays if a tool is still running after 3 s (the assistant's `mcp_messages`, a field that isn't in Telnyx's docs). Why the reads fail, whether Telnyx now stops waiting on a double failure, and whether the typing sound and the filler line are heard on a call are **confirm**.
 - **Next step:** connect a real clinic calendar instead of the actor's own slots, and add alerts on the log signals above.
 
 ## Rebuild it
