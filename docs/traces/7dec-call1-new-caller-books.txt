@@ -1,0 +1,31 @@
+Conversation 3789e1ae-1e53-45e5-873c-6279764da080
+Call v3:0uHx-SYQAUoaaN9cRHgqPBrBHOhhijDh03ym9KicNAFe3ZvB6jke-w
+Caller …2046
+Path greeting -> intent -> bookings
+Tools book_slot, find_slots
+
+19:03:27.954 edge   (before greeting)  webhook.vars ok 991 ms
+19:03:30.346 edge   greeting           mcp.request initialize ok
+19:03:31.562 telnyx greeting           assistant: Hi there, thanks for calling Sunrise Family Clinic. I'm Sunny, the cli
+19:03:31.700 edge   greeting           mcp.request notifications/initialized ok
+19:03:33.901 edge   greeting           mcp.request tools/list ok
+19:03:39.000 telnyx intent             node change: greeting -> intent (expression)
+19:03:41.769 telnyx intent             user: Hey, Sunny. I like to book a appointment for tomorrow.
+19:03:44.000 telnyx bookings           node change: intent -> bookings (llm)
+19:03:44.923 telnyx bookings           calls find_slots({"day":"tomorrow"})
+19:03:46.796 edge   bookings           mcp.request tools/call ok
+19:03:46.816 edge   bookings           tool.find_slots ok 16 ms
+19:03:47.065 telnyx bookings           tool result: Free times on Tuesday the 8th: 9 AM, 9:30 AM or 10 AM. Slot IDs for bo
+19:03:47.287 telnyx bookings           assistant: Sure, let me check tomorrow for you. I have Tuesday the 8th at 9 AM, 9
+19:03:58.784 telnyx bookings           user: I'll do the earliest one.
+19:04:00.404 telnyx bookings           assistant: Great, 9 AM on Tuesday the 8th. Can I have your name for the booking?
+19:04:06.577 telnyx bookings           user: It's Howard J.
+19:04:09.034 telnyx bookings           assistant: Thanks, Howard. Just to confirm: an appointment tomorrow, Tuesday the 
+19:04:17.151 telnyx bookings           user: Yes.
+19:04:17.897 telnyx bookings           calls book_slot({"patient_name":"Howard J.","slot_id":"2026-12-08T09:00+08:00"})
+19:04:19.818 edge   bookings           mcp.request tools/call ok
+19:04:19.849 edge   bookings           tool.book_slot ok 29 ms
+19:04:20.096 telnyx bookings           tool result: Done. Booked for Tuesday the 8th at 9 AM.
+19:04:20.301 telnyx bookings           assistant: All booked, Howard — Tuesday the 8th at 9 AM. Anything else I can help
+
+15 Telnyx events, 8 Edge log lines.

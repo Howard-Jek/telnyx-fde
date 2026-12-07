@@ -1,0 +1,30 @@
+Conversation 5e2f2349-30f6-43b0-af40-3c83289f45bb
+Call v3:AntIxog2dv0sDfR_0uG5rQfwDzk8byJDagfnd_2I9ntggemzY5T1pA
+Caller …2046
+Path greeting -> intent -> bookings
+Tools cancel_booking, hangup
+
+19:07:58.496 edge   (before greeting)  webhook.vars ok 1140 ms
+19:08:00.373 edge   greeting           mcp.request initialize ok
+19:08:01.564 telnyx greeting           assistant: Hi Howard J., thanks for calling Sunrise Family Clinic. I'm Sunny, the
+19:08:01.717 edge   greeting           mcp.request notifications/initialized ok
+19:08:03.276 edge   greeting           mcp.request tools/list ok
+19:08:10.000 telnyx intent             node change: greeting -> intent (expression)
+19:08:12.769 telnyx intent             user: Hey, sir. Can you please cancel my appointment with you guys?
+19:08:16.656 edge   intent             mcp.request initialize ok
+19:08:17.798 edge   intent             mcp.request notifications/initialized ok
+19:08:19.000 telnyx bookings           node change: intent -> bookings (llm)
+19:08:19.261 edge   bookings           mcp.request tools/list ok
+19:08:19.733 telnyx bookings           assistant: Sure, I can help with that. You currently have an appointment on Thurs
+19:08:28.298 telnyx bookings           user: Yes, please.
+19:08:28.986 telnyx bookings           calls cancel_booking({})
+19:08:29.753 edge   bookings           mcp.request tools/call ok
+19:08:30.572 edge   bookings           tool.cancel_booking ok 815 ms
+19:08:30.648 telnyx bookings           tool result: Cancelled the booking for Thursday the 10th at 10:30 AM.
+19:08:30.892 telnyx bookings           assistant: <emotion value="calm" />All done — your Thursday the 10th appointment 
+19:08:40.086 telnyx bookings           user: Nope. That's good. Thank you.
+19:08:41.692 telnyx bookings           calls hangup({})
+19:08:41.778 telnyx bookings           assistant: <emotion value="happy" />You're very welcome, Howard. Have a great day
+19:08:44.875 telnyx bookings           tool result: {"data":{"result":"ok"}}
+
+13 Telnyx events, 9 Edge log lines.

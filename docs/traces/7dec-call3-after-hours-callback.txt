@@ -1,0 +1,31 @@
+Conversation 24fe231e-f37f-4d52-8723-3171c1b08e2c
+Call v3:ag4nqugfEHcELGPzAKTUiipySSUicpJDP6DSZIZ5nAVQXpUlZ-fv7w
+Caller …2046
+Path greeting -> intent -> after_hours
+Tools hangup, request_callback
+
+19:06:41.555 edge   (before greeting)  webhook.vars ok 928 ms
+19:06:43.579 edge   greeting           mcp.request initialize ok
+19:06:44.760 edge   greeting           mcp.request notifications/initialized ok
+19:06:45.076 telnyx greeting           assistant: Hi Howard J., thanks for calling Sunrise Family Clinic. I'm Sunny, the
+19:06:46.704 edge   greeting           mcp.request tools/list ok
+19:06:53.000 telnyx intent             node change: greeting -> intent (expression)
+19:06:56.455 telnyx intent             user: Hey, Sunny. Just checking in. Uh, is the clinic open now?
+19:07:00.000 telnyx after_hours        node change: intent -> after_hours (expression)
+19:07:00.623 telnyx after_hours        assistant: The clinic is closed right now — we're open Monday to Friday, 9 AM to 
+19:07:14.193 telnyx after_hours        user: Sure. Can you get somebody to call me back about a prescription?
+19:07:18.497 edge   after_hours        mcp.request initialize ok
+19:07:19.920 edge   after_hours        mcp.request notifications/initialized ok
+19:07:22.033 edge   after_hours        mcp.request tools/list ok
+19:07:22.392 telnyx after_hours        calls request_callback({"reason":"Caller has a question about a prescription."})
+19:07:22.506 telnyx after_hours        assistant: Sure, I can save a callback for you about a prescription.
+19:07:23.390 edge   after_hours        mcp.request tools/call ok
+19:07:23.411 edge   after_hours        tool.request_callback ok 19 ms
+19:07:23.650 telnyx after_hours        tool result: Saved. A staff member will call back during opening hours.
+19:07:23.892 telnyx after_hours        assistant: Done — I've saved a callback about your prescription, and a staff memb
+19:07:35.498 telnyx after_hours        user: Awesome. Thank
+19:07:37.916 telnyx after_hours        calls hangup({})
+19:07:38.034 telnyx after_hours        assistant: You're welcome! Have a great day, Howard. Goodbye!
+19:07:41.802 telnyx after_hours        tool result: {"status":422,"body":{"errors":[{"code":"90018","detail":"This call is
+
+14 Telnyx events, 9 Edge log lines.

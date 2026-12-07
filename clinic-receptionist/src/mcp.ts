@@ -244,30 +244,50 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
     "find_slots",
     {
       description:
-        "List up to 3 free appointment times on one day. Pass day as today, tomorrow or a weekday name. Read only the spoken times to the caller, never the slot IDs.",
+        "List up to 3 free appointment times on one day, earliest first. Pass day as today, tomorrow or a weekday name. If the caller wants a later time, such as the afternoon or after 10:30, also pass from_time. Read only the spoken times to the caller, never the slot IDs.",
       inputSchema: {
         day: z.string().describe("today, tomorrow, or a weekday name such as monday"),
+        from_time: z.string().nullish().describe("Optional. The earliest time the caller wants, as 24-hour HH:MM, such as 14:00 for the afternoon. Only times at or after it are listed."),
       },
     },
-    async ({ day }) => {
+    async ({ day, from_time }) => {
       const started = Date.now();
       const date = dateForDay(day);
       if (!date) {
         logTool("find_slots", "declined", started, "invalid_day");
         return say("I can only look up today, tomorrow or a day of the week in the next 7 days.");
       }
+      let fromMinutes = 0;
+      const fromTimeRaw = (from_time ?? "").trim();
+      if (fromTimeRaw !== "") {
+        const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(fromTimeRaw);
+        if (!m) {
+          logTool("find_slots", "declined", started, "invalid_time");
+          return say("Pass from_time as a 24-hour time such as 14:00.");
+        }
+        fromMinutes = Number(m[1]) * 60 + Number(m[2]);
+      }
       try {
-        const slots = await actor.findSlots(date);
+        const { slots, more } = await actor.findSlots(date, fromMinutes);
         if (slots.length === 0) {
-          const text = isSunday(date)
-            ? "The clinic is closed on Sundays."
-            : `There are no free times left on ${spokenDate(date)}.`;
+          let text: string;
+          if (isSunday(date)) {
+            text = "The clinic is closed on Sundays.";
+          } else if (fromMinutes > 0) {
+            const fromSpoken = spokenClock(`${date}T${fromTimeRaw}+08:00`);
+            text = `There are no free times on ${spokenDate(date)} at or after ${fromSpoken}.`;
+          } else {
+            text = `There are no free times left on ${spokenDate(date)}.`;
+          }
           logTool("find_slots", "declined", started, "none_free");
           return say(text);
         }
         const list = joinOr(slots.map(spokenClock));
         const pairs = slots.map((s) => `${spokenClock(s)} = ${s}`).join("; ");
-        const text = `Free times on ${spokenDate(date)}: ${list}.\nSlot IDs for book_slot, not to be read out: ${pairs}.`;
+        const moreSuffix = more
+          ? " Later times are free too. To list them, call find_slots again with from_time."
+          : "";
+        const text = `Free times on ${spokenDate(date)}: ${list}.${moreSuffix}\nSlot IDs for book_slot, not to be read out: ${pairs}.`;
         logTool("find_slots", "ok", started);
         return say(text);
       } catch (err) {

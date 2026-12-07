@@ -1,0 +1,41 @@
+Conversation 060c50cd-6c6a-4b9f-a42d-3a793d749adf
+Call v3:-KaEp6FHCZkK0_hZyu_8-DBd26RKclVxMpgTKBOeQMxPG2uU3KfASg
+Caller …2046
+Path greeting -> intent -> bookings
+Tools find_slots
+
+19:28:11.786 edge   (before greeting)  webhook.vars ok 1176 ms
+19:28:14.097 edge   greeting           mcp.request initialize ok
+19:28:14.847 telnyx greeting           assistant: Hi there, thanks for calling Sunrise Family Clinic. I'm Sunny, the cli
+19:28:15.549 edge   greeting           mcp.request notifications/initialized ok
+19:28:17.831 edge   greeting           mcp.request tools/list ok
+19:28:23.000 telnyx intent             node change: greeting -> intent (expression)
+19:28:25.294 telnyx intent             user: Hey, Sunny. Uh, I'm looking for an appointment, but I can only do, um,
+19:28:42.537 edge   intent             mcp.request initialize ok
+19:28:43.766 edge   intent             mcp.request notifications/initialized ok
+19:28:45.771 edge   intent             mcp.request tools/list ok
+19:28:46.000 telnyx bookings           node change: intent -> bookings (llm)
+19:28:46.442 telnyx bookings           assistant: Sure, I can check that for you. Which day would you like the appointme
+19:28:52.601 telnyx bookings           user: Tomorrow, please.
+19:28:53.231 telnyx bookings           calls find_slots({"day":"tomorrow"})
+19:28:55.155 edge   bookings           mcp.request tools/call ok
+19:28:55.182 edge   bookings           tool.find_slots ok 26 ms
+19:28:55.458 telnyx bookings           tool result: Free times on Tuesday the 8th: 9 AM, 9:30 AM or 10 AM. Later times are
+19:28:55.573 telnyx bookings           calls find_slots({"day":"tomorrow","from_time":"11:00"})
+19:28:56.648 edge   bookings           mcp.request tools/call ok
+19:28:56.666 edge   bookings           tool.find_slots ok 16 ms
+19:28:56.940 telnyx bookings           tool result: Free times on Tuesday the 8th: 11 AM, 11:30 AM or 12 PM. Later times a
+19:28:57.030 telnyx bookings           calls find_slots({"day":"tomorrow","from_time":"17:00"})
+19:28:58.075 edge   bookings           mcp.request tools/call ok
+19:28:58.088 edge   bookings           tool.find_slots ok 11 ms
+19:28:58.363 telnyx bookings           tool result: Free times on Tuesday the 8th: 5 PM or 5:30 PM. Slot IDs for book_slot
+19:28:58.673 telnyx bookings           assistant: Good news! Tomorrow, Tuesday the 8th, I have 11 AM, 11:30 AM, or 12 PM
+19:29:14.260 telnyx bookings           user: I'll do five PM in the afternoon.
+19:29:18.217 edge   bookings           mcp.request initialize ok
+19:29:19.438 edge   bookings           mcp.request notifications/initialized ok
+19:29:21.429 edge   bookings           mcp.request tools/list ok
+19:29:21.954 telnyx bookings           assistant: Great choice — 5 PM tomorrow, Tuesday the 8th. Can I have your name fo
+19:29:29.014 telnyx bookings           user: It's Howard.
+19:29:30.039 telnyx bookings           assistant: Just to confirm, Howard: shall I book you for 5 PM tomorrow, Tuesday t
+
+17 Telnyx events, 16 Edge log lines.

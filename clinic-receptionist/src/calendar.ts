@@ -5,7 +5,7 @@ const SG_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 type Booking = { phone: string; name: string; bookedAt: string };
 
-export type FindSlotsResult = string[];
+export type FindSlotsResult = { slots: string[]; more: boolean };
 export type BookResult =
   | { ok: true; slotId: string; movedFrom?: string }
   | { ok: false; reason: "invalid_slot" | "taken" | "name_needed" };
@@ -106,18 +106,20 @@ function inWindow(ord: number, todayOrd: number): boolean {
 // One instance of this actor holds every booking. The platform runs one call at a time per instance, so a
 // method can read and then write without a lock.
 export class ClinicCalendar extends StatefulActor {
-  async findSlots(date: string): Promise<FindSlotsResult> {
+  async findSlots(date: string, fromMinutes: number): Promise<FindSlotsResult> {
     const parsed = parseDateString(date);
-    if (!parsed) return [];
+    if (!parsed) return { slots: [], more: false };
     const today = sgNowParts();
     const todayOrd = dateOrdinal(today.y, today.m, today.d);
     const ord = dateOrdinal(parsed.y, parsed.m, parsed.d);
-    if (!inWindow(ord, todayOrd)) return [];
+    if (!inWindow(ord, todayOrd)) return { slots: [], more: false };
     const dow = dayOfWeek(parsed.y, parsed.m, parsed.d);
-    if (dow === 0) return [];
+    if (dow === 0) return { slots: [], more: false };
     const now = Date.now();
     const free: string[] = [];
+    let more = false;
     for (const mins of slotMinutesForDay(dow)) {
+      if (mins < fromMinutes) continue;
       const hh = Math.floor(mins / 60);
       const mm = mins % 60;
       const slotUtc = Date.UTC(parsed.y, parsed.m - 1, parsed.d, hh - 8, mm);
@@ -125,12 +127,15 @@ export class ClinicCalendar extends StatefulActor {
       const slotId = formatSlotId(parsed.y, parsed.m, parsed.d, hh, mm);
       const taken = await this.ctx.storage.get(`booking/${slotId}`);
       if (!taken) {
+        if (free.length === 3) {
+          // Offer at most three times, earliest first. A fourth free time only sets "more".
+          more = true;
+          break;
+        }
         free.push(slotId);
-        // Offer at most three times, earliest first.
-        if (free.length === 3) break;
       }
     }
-    return free;
+    return { slots: free, more };
   }
 
   async book(phone: string, name: string, slotId: string): Promise<BookResult> {
