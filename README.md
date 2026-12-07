@@ -264,7 +264,14 @@ The full trail is in the Bugs table in [docs/BUILD_LOG.md](docs/BUILD_LOG.md). C
   - **Seen again on 7 Dec.** Two test web calls each hit a slow read. On one, both reads of an MCP `initialize` timed out; Telnyx connected again 18 s later, when the caller first spoke, and the tool call worked. On the other, the webhook's KV read passed the 4 s limit, so that call had no booking tools (see "One thing that broke"). At 6:34 PM, the first tool request after a ship timed out on both reads and got the "busy" error; the same request a minute later took about a second.
   - **Not constant.** Twenty wrong-token requests to `/mcp` sent from Singapore straight after the morning calls, each one KV read, all answered in under 0.4 s.
   - **confirm:** why the reads fail, whether Telnyx now stops waiting on a double failure inside a tool call, and whether the typing sound and the filler line are heard on a call.
-- **Next step:** connect a real clinic calendar instead of the actor's own slots, and add alerts on the log signals above.
+- **Next steps.**
+  - **A real clinic calendar** behind the tools instead of the actor's own slots, and alerts on the log signals above.
+  - **A text message that confirms the booking.** When `book_slot` has saved a booking, text the caller the day and time. Sending it from the tool, after the calendar has saved, means the text can never say something the calendar doesn't. It isn't in this build because it can't run on this account yet:
+    - A Trial account can text only its one verified number ([Trial](https://developers.telnyx.com/docs/account-setup/levels-and-capabilities/trial)), and this account has no number or messaging profile to send from.
+    - In Singapore, sender names that aren't registered with SGNIC are blocked, and registering needs a Singapore UEN ([Singapore SMS guidelines](https://support.telnyx.com/en/articles/6680103-singapore-sms-guidelines)). The clinic would register its own name.
+    - Calls from the portal and the `/call` page have no phone number, so the tool would skip the text for them.
+    - **confirm:** whether Telnyx's built-in `send_message` assistant tool can send from a Singapore sender. Its [release note](https://telnyx.com/release-notes/voice-ai-send-message-tool) names 10DLC and toll-free numbers and doesn't mention Singapore. If it can't, the function sends the text itself through Telnyx's Messaging API.
+    - The same sender would carry the SMS code from the first item in this list.
 
 ## Rebuild it
 

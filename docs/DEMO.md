@@ -28,7 +28,7 @@ Lines reach the live log some seconds after the request, so point at them once t
 | 4:15 | **Flip the flag, then call three.** The call goes to After-hours. Leave a callback request. "I changed one value in KV. Nothing was redeployed, and the call took a different path." | KV driving a variable-comparison edge, and `request_callback` |
 | 6:15 | **Run the double-booking script.** "Two requests hit the same slot at the same moment. The actor handles them one at a time, so one gets the slot and the other gets a clear no." | Why bookings live in a Stateful Actor |
 | 7:15 | **Trace the call just made**, then show the metrics. One timeline from the webhook to the tool, with the workflow node on every line. | Observability, joined by `call_control_id` |
-| 8:15 | **Close.** What a real clinic would need next: a check that callers are who they say before a booking is changed, and a real calendar behind the tools. | Known limits |
+| 8:15 | **Close.** What a real clinic would need next: a check that callers are who they say before a booking is changed, a real calendar behind the tools, and a text message that confirms each booking. | Known limits |
 
 ## Commands
 
