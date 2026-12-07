@@ -5,6 +5,7 @@ export { ClinicCalendar } from "./calendar";
 
 import { handleWebhook } from "./webhook";
 import { handleMcp } from "./mcp";
+import { handleCallPage } from "./callpage";
 import { log } from "./log";
 
 export default {
@@ -16,6 +17,10 @@ export default {
       }
       if (pathname === "/mcp") {
         return await handleMcp(req, env);
+      }
+      if (pathname === "/call" && req.method === "GET") {
+        log({ route: "call", event: "call.page", outcome: "ok" });
+        return handleCallPage();
       }
       return Response.json({ error: "not found" }, { status: 404 });
     } catch (err) {

@@ -140,6 +140,25 @@ Result text (prompt 08):
 
 Why this design: the model never handles who is calling, and the same token is the MCP server's auth.
 
+## Call page (GET /call), added 7 Dec
+
+A static page for reviewers, because the account has no phone number. It holds Telnyx's voice widget (`@telnyx/ai-agent-widget`, pinned to 0.37.0, the version tested), pointed at the assistant's ID. Written by prompt 17.
+
+- `GET /call` returns the page with `cache-control: no-store`. It reads no input and needs no credentials. Any other method on `/call` gets the usual 404.
+- It logs one line: `route: "call"`, `event: "call.page"`, `outcome: "ok"`.
+- It needs `telephony_settings.supports_unauthenticated_web_calls` set to `true` on the assistant (set by API on 7 Dec, version `20261207T024457344412`). That setting is outside `assistant/workflow.json`.
+- **Who a web caller is.** Telnyx gives each widget call a fresh SIP user (`gencred…@sip.telnyx.com.au` on both 7 Dec test calls, a different user each time). The webhook hashes it to a stand-in caller as it does for portal calls, so a web caller gets a token and the booking tools, but is a new caller on every call.
+- The widget's `chat-mode` attribute starts a call as soon as the page loads. The page doesn't use it, so nothing is called until the visitor presses the button.
+
+## Trace script (scripts/trace-call.ts), added 7 Dec
+
+`node scripts/trace-call.ts [conversation id]`, written by prompts 18 and 18b. It prints one call as a single timeline, with the workflow node on every line.
+
+- Reads the conversation (`metadata.call_control_id`, `metadata.flow_transitions`, `metadata.called_tools`) and its messages (`sent_at`, `role`, `tool_calls`, `metadata.flow_node_id`) from Telnyx's Conversations API. `flow_transitions` and `flow_node_id` are in the API's answers but not in its OpenAPI spec.
+- Reads our lines with `telnyx-edge logs clinic-receptionist --since <N>m --last 250 --json` and keeps those with the same `call_control_id`.
+- Node for an Edge line: the webhook line is `(before greeting)`; a `tool.*` line takes the node of the matching tool call in Telnyx's messages; any other line takes the node from the transition times.
+- The API key comes only from the `TELNYX_API_KEY` environment variable. The script never prints it.
+
 ## Log line
 
 Every webhook call and tool call writes one JSON line, and `call_control_id` ties a whole call together. Read them with `telnyx-edge logs` (add `--tail` to stream live, or `--type invocations` for one line per request), and see request counts and timings with `telnyx-edge metrics`. Both commands are in the CLI's own help.

@@ -202,15 +202,15 @@ const S=[
 {where:'Workflow, back to the caller',title:'The final reply',st:'live',stt:'Live',lines:['“You’re booked for Thursday the 10th at 3 PM. Is there anything else?” The caller says no and the call ends.','Every step logged one line with the same call_control_id, so the whole call can be traced in telnyx-edge logs.','Next time this caller rings, the greeting uses their name, and Sunny can read out their booking.']}
 ];
 const R=[
-['1. Workflow with a speak node, prompt nodes and conditional edges, callable by phone','6 nodes: Greeting is the speak node, plus a flag edge and AI edges','Live on portal web calls. Not met: no phone number'],
+['1. Workflow with a speak node, prompt nodes and conditional edges, callable by phone','6 nodes: Greeting is the speak node, plus a flag edge and AI edges','Live on web calls, from the portal and from the public /call page (7 Dec). Partly met: no phone number'],
 ['2. Custom MCP server, at least 3 tools','/mcp with find_slots, book_slot, cancel_booking, request_callback','Live. All four ran on calls on 6 Dec'],
 ['3. Dynamic variables from an Edge webhook that affect routing','caller_name, has_booking, booking_time, clinic_mode. clinic_mode drives the after-hours edge','Live. Flipping the flag sent the next call to After-hours with no redeploy'],
 ['4a. Edge Function shipped with telnyx-edge ship','One project serving /webhook and /mcp','Live'],
 ['4b. KV','clinic_mode flag and one-hour session tokens','Live. Flag flipped on a call, tokens proven across two calls'],
 ['4c. Stateful Actor doing a safe read-then-write','ClinicCalendar books a slot only if it’s still free','Live. The double-booking test passed twice on Edge'],
-['5. Observability','One JSON log line per request, call_control_id across the call, per-step timings, telnyx-edge metrics, a real bug story','Partly met. The workflow node comes from Telnyx’s Conversations API, joined by call_control_id'],
-['6. All code written by Telnyx models via OpenCode','MiniMax-M3 wrote every code change from saved prompts','Done: 27 prompts'],
-['7. Public URLs, docs, a number reviewers can call','Live Edge URLs and the README','Partly met. No phone number']
+['5. Observability','One JSON log line per request, call_control_id across the call, per-step timings, telnyx-edge metrics, a real bug story','Partly met. The workflow node comes from Telnyx’s Conversations API. scripts/trace-call.ts joins it to our log lines by call_control_id'],
+['6. All code written by Telnyx models via OpenCode','MiniMax-M3 wrote every code change from saved prompts','Done: 30 prompts'],
+['7. Public URLs, docs, a number reviewers can call','Live Edge URLs, a public /call page and the README','Partly met. Reviewers can call from the browser. No phone number']
 ];
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
 const rows=document.getElementById('rows');
