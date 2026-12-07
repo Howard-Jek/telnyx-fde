@@ -8,7 +8,7 @@ It is built on a Telnyx AI Assistant with a six-node Conversation Workflow. The 
 
 **Call Sunny from your browser:** https://clinic-receptionist-2a675989-3.telnyxcompute.com/call
 
-The page holds Telnyx's voice widget. Press "Let's chat", allow the microphone, and talk. It was added on 7 Dec, after the assistant's "unauthenticated web calls" setting was turned on. A typed test call through the widget that morning was greeted, routed to Bookings and ran `find_slots`. A spoken call from the page itself is **confirm**. Each call from the page arrives as a new caller, so Sunny won't know you on a second call.
+The page holds Telnyx's voice widget. Press "Let's chat", allow the microphone, and talk. It was added on 7 Dec, after the assistant's "unauthenticated web calls" setting was turned on. A typed test call through the widget that morning was greeted, routed to Bookings and ran `find_slots`. A spoken call from the page at 12:10 PM booked a slot, moved it to another day, gave the Saturday closing time and saved a callback, and every tool call logged `ok`. Each call from the page arrives as a new caller, so Sunny won't know you on a second call.
 
 **There is still no phone number to dial**, so requirements 1 and 7 are only partly met. This account can't fix that on its own:
 
