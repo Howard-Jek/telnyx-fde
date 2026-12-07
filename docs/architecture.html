@@ -63,7 +63,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line)}
 <main>
 <h1>Clinic receptionist: how one call flows</h1>
 <p class="lede">A Telnyx AI Assistant answers the phone for Sunrise Family Clinic. Our Edge function gives it the caller's context and four booking tools, and KV and one actor hold the state.</p>
-<p class="note">Status as of 7 Dec 2026. Sources: README.md and docs/BUILD_SPECS.md.</p>
+<p class="note">Status as of 7 Dec 2026. Sources: README.md, docs/BUILD_LOG.md and docs/BUILD_SPECS.md.</p>
 <nav class="links" aria-label="Sections"><a href="#overview">Big picture</a><a href="#journey">One call, step by step</a><a href="#workflow">Workflow</a><a href="#brief">Brief vs build</a></nav>
 
 <section id="overview">
@@ -178,7 +178,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line)}
 
 <section id="brief">
 <h2>What the brief asks for, and where we stand</h2>
-<p>Every piece is built and was proven on live calls on 6 Dec. Two requirements are only partly met: there is no phone number, and the workflow node comes from Telnyx's Conversations API, not from our own log lines.</p>
+<p>Every piece is built and was proven on live calls on 6 Dec. Three requirements are only partly met. Two of them, 1 and 7, for one reason: there is no phone number. The third is 5: the workflow node comes from Telnyx's Conversations API, not from our own log lines.</p>
 <div class="scroll">
 <table class="stack">
 <thead><tr><th>Brief requirement</th><th>How we meet it</th><th>Status</th></tr></thead>
@@ -209,7 +209,7 @@ const R=[
 ['4b. KV','clinic_mode flag and one-hour session tokens','Live. Flag flipped on a call, tokens proven across two calls'],
 ['4c. Stateful Actor doing a safe read-then-write','ClinicCalendar books a slot only if it’s still free','Live. The double-booking test passed twice on Edge'],
 ['5. Observability','One JSON log line per request, call_control_id across the call, per-step timings, telnyx-edge metrics, a real bug story','Partly met. The workflow node comes from Telnyx’s Conversations API. scripts/trace-call.ts joins it to our log lines by call_control_id'],
-['6. All code written by Telnyx models via OpenCode','MiniMax-M3 wrote every code change from saved prompts','Done: 30 prompts'],
+['6. All code written by Telnyx models via OpenCode','MiniMax-M3 wrote every code change from saved prompts','Done: 33 prompts'],
 ['7. Public URLs, docs, a number reviewers can call','Live Edge URLs, a public /call page and the README','Partly met. Reviewers can call from the browser. No phone number']
 ];
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};

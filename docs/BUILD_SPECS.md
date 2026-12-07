@@ -1,8 +1,8 @@
 # Build specs
 
+First written on 3 Dec 2026, before any code, and updated through the build. Where this file and the code differ, the code and the README are right.
 
-
-These are the contracts to hand OpenCode when building. Telnyx-specific details cite the Telnyx docs. Anything tagged **confirm** is not verified yet and is on my day-1 list. Clinic details are invented demo values.
+These are the contracts to hand OpenCode when building. Telnyx-specific details cite the Telnyx docs. Anything tagged **confirm** is not verified yet. Clinic details are invented demo values.
 
 ## Seed data (demo values)
 
@@ -29,7 +29,7 @@ One actor instance owns every booking, addressed with `idFromName("sunrise")`. T
 | --- | --- |
 | `booking/<slotId>` | phone, name, booked at |
 | `caller/<phone>` | slotId, so a caller's booking can be found by number |
-| `callback/<timestamp>` | phone, reason, created at |
+| `callback/<timestamp>-<phone>` | phone, reason, created at |
 
 A slotId is the slot's start time in Singapore time, for example `2026-12-10T15:00+08:00`. Phone numbers are stored as digits only, with the "+" removed.
 
@@ -79,7 +79,7 @@ Telnyx calls this once at the start of each conversation, and the call should ne
 4. Run three network calls at the same time: read `clinic_mode` from KV, call `getBooking` on the actor, and write `session/<token>` to KV with the caller and `call_control_id`, expiring in 1 hour. They don't depend on each other, so the caller waits for the slowest call, not the sum (each takes about 0.5 s, measured 5 Dec). With no caller, only the KV read runs.
 5. Return the token as `mcp_token` under `encrypted_dynamic_variables`, next to `dynamic_variables`. It is only returned once the session row is written.
 6. If any step fails, or hasn't finished 4,000 ms after the request arrived, still return the defaults with no token, and log `fallback` with the step that failed or was still waiting. With no token, Telnyx leaves the MCP server out of that call, so the assistant can talk but not book. That is the safe way to fail.
-   - The 2,500 ms limit was added on 5 Dec. A webhook hung for 10.9 s: Telnyx gave up at its 8 s timeout, the caller waited in silence for the default greeting, and the handler logged nothing (Bugs table). A normal webhook takes 0.75 to 1.5 s inside the function, so 2.5 s left headroom and still answered well before Telnyx's timeout.
+   - The 2,500 ms limit was added on 5 Dec. A webhook hung for 10.9 s: Telnyx gave up at its 8 s timeout, the caller waited in silence for the default greeting, and the handler logged nothing (BUILD_LOG.md, Bugs). A normal webhook takes 0.75 to 1.5 s inside the function, so 2.5 s left headroom and still answered well before Telnyx's timeout.
    - Raised to 4,000 ms on 6 Dec (prompt 16). Since tokens arrived, a fallback costs the call every booking tool, and call 6's webhook took 2,231 ms. 4 s still answers well inside Telnyx's 8 s.
    - An `encrypt` or `session` failure logs the fixed reason `failed`, never the error text: the KV runtime puts the key, and so the token, in its error message. Other error text has every run of 5 or more digits replaced with `#`, so a phone number in an actor error can't reach the logs.
 
@@ -107,11 +107,11 @@ Set the same defaults on the assistant too. Telnyx uses assistant-level values a
 
 ## MCP tools (POST /mcp)
 
-Four small tools, each used by the nodes listed, with results already in spoken form. Telnyx attaches an MCP server to the assistant under Integrations, with transport type HTTP or SSE, and lets you pick the allowed tools ([assistant MCP guide](https://developers.telnyx.com/docs/development/mcp/assistant-mcp-servers)). This build uses HTTP. **Confirm** each MCP tool can be toggled per workflow node. The workflow docs describe per-node toggles for assistant tools but don't mention MCP.
+Four small tools, each used by the nodes listed, with results already in spoken form. Telnyx attaches an MCP server to the assistant under Integrations, with transport type HTTP or SSE, and lets you pick the allowed tools ([assistant MCP guide](https://developers.telnyx.com/docs/development/mcp/assistant-mcp-servers)). This build uses HTTP. Whether each MCP tool can be toggled per workflow node was an open question here. Answered on 6 Dec: it can't (see "As applied" under Voice scripts).
 
 | Tool | Nodes | Input | Returns | Errors |
 | --- | --- | --- | --- | --- |
-| find_slots | Bookings, After-hours | `day`, optional: `today`, `tomorrow` or a weekday name | Up to 3 options, each a slotId and a spoken time | `none_free`: say so and offer another day |
+| find_slots | Bookings, After-hours | `day`, required: `today`, `tomorrow` or a weekday name. `from_time`, optional (added 7 Dec, prompt 21): 24-hour `HH:MM`, lists only times at or after it | Up to 3 options, earliest first, each a slotId and a spoken time, and a note when later times are free | `none_free`: say so and offer another day |
 | book_slot | Bookings, After-hours | `slot_id`, and `patient_name` if the caller has no booking yet | Spoken confirmed time, plus the old time if it was a move | `taken`: offer the next free slot. `invalid_slot`. `name_needed` |
 | cancel_booking | Bookings | none | Spoken cancelled time | `no_booking` |
 | request_callback | Escalate, After-hours | `reason`, one short sentence | Confirmation | none |
@@ -120,7 +120,7 @@ Every POST to /mcp needs `Authorization: Bearer <session token>`. A missing, mal
 
 Result text (prompt 08):
 
-- `find_slots`: "Free times on Thursday the 10th: 9 AM, 9:30 AM or 10 AM", then the slot IDs on a line marked not to be read out. `today`, `tomorrow`, or a weekday name, which means the next such day after today ("Monday" said on a Monday is next Monday). Anything else is `invalid_day`.
+- `find_slots`: "Free times on Thursday the 10th: 9 AM, 9:30 AM or 10 AM", then the slot IDs on a line marked not to be read out. `today`, `tomorrow`, or a weekday name, which means the next such day after today ("Monday" said on a Monday is next Monday). Anything else is `invalid_day`. With `from_time` (such as `14:00`) only times at or after it are listed, and a value that isn't 24-hour `HH:MM` is `invalid_time`. When more than three times are free, the first line ends "Later times are free too. To list them, call find_slots again with from_time." With nothing free at or after `from_time`: "There are no free times on Friday the 11th at or after 2 PM."
 - Every tool logs `declined` with a reason when it ran but the answer is no (`taken`, `none_free`, `no_booking`…), and `error` only when something threw. Then a spike in `error` means the system is broken, not that callers asked for busy slots.
 
 **Why these choices**
@@ -178,16 +178,16 @@ Every webhook call and tool call writes one JSON line, and `call_control_id` tie
 | step_ms | `{"verify":4,"kv":310,"actor":620}` | Webhook only: time of each step that finished, to show which hop is slow. Added 5 Dec after the hang above |
 | duration_ms | `42` | Spot slow webhooks before they hit the timeout |
 
-The brief asks for the workflow node in each log. Telnyx's docs don't say the active node is sent to the webhook or the MCP server. The first plan was to let the tool name stand in for the node, since each tool belonged to known nodes. That stopped holding on 6 Dec, when MCP tools turned out to run in every node (Bugs table). The node comes from the Conversations API instead: `flow_transitions` per call and `flow_node_id` per message. Each conversation's metadata carries `call_control_id` (checked 6 Dec), the same ID on every log line here, so one ID joins the node path to the webhook and tool lines.
+The brief asks for the workflow node in each log. Telnyx's docs don't say the active node is sent to the webhook or the MCP server. The first plan was to let the tool name stand in for the node, since each tool belonged to known nodes. That stopped holding on 6 Dec, when MCP tools turned out to run in every node (BUILD_LOG.md, Bugs). The node comes from the Conversations API instead: `flow_transitions` per call and `flow_node_id` per message. Each conversation's metadata carries `call_control_id` (checked 6 Dec), the same ID on every log line here, so one ID joins the node path to the webhook and tool lines.
 
 ## Voice scripts
 
 Every reply is built for the ear: one or two short sentences, one question at a time, and a read-back before anything is booked or cancelled. These are drafts to edit and test by calling.
 
-**As applied (6 Dec).** The live workflow is `assistant/workflow.json` (prompt 11), sent with `POST /v2/ai/assistants/{id}`. That file is the source of truth. It differs from the drafts below in four ways, each for a reason:
+**As applied (6 Dec).** The live workflow is `assistant/workflow.json` (prompt 11), sent with `POST /v2/ai/assistants/{id}`. That file is the source of truth. It differs from the first drafts of the node prompts in four ways, each for a reason. The drafts used to follow this section and were removed on 7 Dec; they are in this file's git history.
 
 - The assistant's own Greeting setting is now empty, so the Greeting speak node is the only greeting. The brief requires a speak node. The docs don't say whether a speak node at the start speaks before the caller does. Confirmed 6 Dec: it does, and the variables fill in ("Hi Howard…", tagged `flow_node_id: greeting` in the conversation's messages).
-- Every prompt node inherits every tool, because MCP tools can't be switched on or off per node (day-1 checks). So Bookings, Escalate and After-hours name the tools they should use in their prompts. 6 Dec: that let Intent book by itself on a live call, so prompt 11b gives Intent and FAQ only the Hang Up tool (`tools_mode: replace`). That hides the MCP tools there too, and the next call booked in Bookings. 6 Dec, later: wrong. A 4:57 PM call ran `cancel_booking` inside Intent on that setting, so MCP tools reach every node whatever its tool settings (Bugs table). Prompt 11e leans on the prompts instead: Intent is told to call the transition tool.
+- Every prompt node inherits every tool, because MCP tools can't be switched on or off per node (checked in the portal on 5 Dec). So Bookings, Escalate and After-hours name the tools they should use in their prompts. 6 Dec: that let Intent book by itself on a live call, so prompt 11b gives Intent and FAQ only the Hang Up tool (`tools_mode: replace`). That hides the MCP tools there too, and the next call booked in Bookings. 6 Dec, later: wrong. A 4:57 PM call ran `cancel_booking` inside Intent on that setting, so MCP tools reach every node whatever its tool settings (BUILD_LOG.md, Bugs). Prompt 11e leans on the prompts instead: Intent is told to call the transition tool.
 - Intent ends with "As soon as you know what they need, move to the matching step." On calls, AI edges are offered to the model as tools, so the prompt nudges it to take one instead of handling the request itself.
 - After-hours adds "Never tell a caller an appointment is booked unless book_slot confirmed it during this call." Replacing the base prompt drops that line (added after the 5 Dec made-up booking), so it is repeated here, like the safety lines.
 
@@ -209,58 +209,9 @@ Prompt 15b (6 Dec, after the 8:08 PM webhook-down call): Sunny offers a callback
 
 The `clinic_mode` edge is a variable comparison on Intent, as drafted. On calls it is checked before the model's turn, whatever its place in the edge list (Workflows docs).
 
-### Base prompt (assistant level)
-
-> You are the phone receptionist for Sunrise Family Clinic in Singapore. Keep every reply to one or two short sentences and ask one question at a time. Say times the way people speak them, like "Thursday the 10th at 3 PM". Never give medical advice. If the caller describes a medical emergency, tell them to hang up and call 995 right away. If a tool fails, apologise briefly and offer a callback from the clinic.
-
-### 1. Greeting (speak node, word for word)
-
-> Hi {{caller_name}}, thanks for calling Sunrise Family Clinic. You're speaking with the clinic's AI assistant, and this call may be recorded.
-
-A new caller hears "Hi there" from the default. Speak nodes support `{{variable}}` placeholders ([workflow docs](https://developers.telnyx.com/docs/inference/ai-assistants/workflows)).
-
-### 2. Intent (prompt, adds to base, no tools)
-
-> Find out what the caller needs. They can book, move or cancel an appointment, ask about the clinic, or ask for a person. If {{has_booking}} is yes, mention their appointment on {{booking_time}} and ask whether they want to keep, move or cancel it.
-
-Edges, in this order:
-
-1. Variable: `clinic_mode == "after_hours"` → After-hours
-2. AI: the caller wants to book, move or cancel an appointment → Bookings
-3. AI: the caller asks about hours, address, fees or services → FAQ
-4. AI: the caller asks for a person, is upset, or needs something the assistant can't do → Escalate
-
-### 3. Bookings (prompt, adds to base)
-
-Tools: find_slots, book_slot, cancel_booking.
-
-> Help the caller book, move or cancel an appointment. Offer no more than three times at once. If the caller has no booking and you don't have their name, ask for it before booking. Read the time back and get a clear yes before you book or cancel. When you're done, ask if there's anything else.
-
-Edges: AI "the caller wants something other than bookings" → Intent. AI "the caller asks for a person" → Escalate.
-
-### 4. FAQ (prompt, adds to base, no tools)
-
-> Answer questions about the clinic using only these facts. We're open Monday to Friday from 9 AM to 1 PM and 2 PM to 6 PM, and Saturday from 9 AM to 1 PM. We're closed on Sunday. The address is 1 Example Road, unit 01-01, Singapore. A consultation is 40 dollars. If you don't know an answer, say so and offer a callback.
-
-Edges: the same two as Bookings.
-
-### 5. Escalate (prompt, adds to base)
-
-Tool: request_callback.
-
-> Tell the caller a staff member will call them back during opening hours. Ask for one sentence on what it's about, log the callback, then confirm it's done and say goodbye.
-
-### 6. After-hours (prompt, replaces base)
-
-Tools: find_slots, book_slot, request_callback. No outgoing edges, so it can't loop back through the flag check.
-
-> You are the phone receptionist for Sunrise Family Clinic in Singapore, and the clinic is closed right now. Say so once. You can book an appointment or take a message for a callback, but you can't connect the caller to staff. Keep every reply to one or two short sentences. Read the time back and get a clear yes before booking. Never give medical advice. If the caller describes a medical emergency, tell them to hang up and call 995 right away.
-
-Why replace here: this node has a different job and needs a script you fully control. The cost is that replacing drops the base prompt, so the safety lines are repeated. That trade-off is the answer to the append-vs-replace question in the review.
-
 ## Path tests (Sunday)
 
-Call the number and walk each case, then tick it off. The brief asks for happy, fallback and escalation paths, plus at least one bad input per important node.
+Walk each case on a portal web call (there is no phone number), then tick it off. The brief asks for happy, fallback and escalation paths, plus at least one bad input per important node.
 
 **Happy paths**
 
@@ -268,8 +219,8 @@ Call the number and walk each case, then tick it off. The brief asks for happy, 
   - 6 Dec 3:55 PM, on the old one-node version: "Hi there", 3 options, booked after `name_needed`. But it booked without reading the time back. Re-test on the six-node workflow, where Bookings did read back on the 4:20 PM call
   - 6 Dec 4:59 PM, six-node workflow: "Hi there", 3 options, the time read back, booked in Bookings (`tool.book_slot` ok). But after asking the name she booked without a fresh yes. Re-test after prompt 11e
 - [x] Same number calls again. Expect the caller's name and booking in the greeting, and a move that frees the old slot. 6 Dec 4:15 and 4:20 PM: "Hi Howard" from the speak node, the booking mentioned by Intent (the speak node can't add it), and `book_slot` moves (Mon to Tue, then Tue to Thu) with the old time named
-  - 6 Dec 6:22 and 6:23 PM: failed on the portal. The booking was made as `portal-user@sip.telnyx.com`, and the next call came as `portal-user@sip.telnyx.com.au`, a different stand-in (PLAN, Bugs). Prompt 13 shipped 6:48 PM. Re-tested 7:23 PM on `.com.au`: "Hi Howard J.", and "Do I have a booking?" got Tuesday the 8th at 9 AM (11g's booking line)
-- [x] Caller cancels. Expect a spoken confirmation and the slot freed. 6 Dec 4:57 PM: read back, yes, `tool.cancel_booking` ok, "has been cancelled". It ran inside Intent rather than Bookings (PLAN, Bugs). Again 8:25 PM, call 12 (version 15b): read back, "Yep", `tool.cancel_booking` ok (831 ms), then "has been cancelled"
+  - 6 Dec 6:22 and 6:23 PM: failed on the portal. The booking was made as `portal-user@sip.telnyx.com`, and the next call came as `portal-user@sip.telnyx.com.au`, a different stand-in (BUILD_LOG.md, Bugs). Prompt 13 shipped 6:48 PM. Re-tested 7:23 PM on `.com.au`: "Hi Howard J.", and "Do I have a booking?" got Tuesday the 8th at 9 AM (11g's booking line)
+- [x] Caller cancels. Expect a spoken confirmation and the slot freed. 6 Dec 4:57 PM: read back, yes, `tool.cancel_booking` ok, "has been cancelled". It ran inside Intent rather than Bookings (BUILD_LOG.md, Bugs). Again 8:25 PM, call 12 (version 15b): read back, "Yep", `tool.cancel_booking` ok (831 ms), then "has been cancelled"
 - [x] Caller asks about a day the clinic is closed. Expect "closed" and an offer of another day. 6 Dec 8:05 PM, call 9: "closed on Sundays", the hours, "Would you like to book a visit on another day?"
 - [x] Caller asks what time the clinic closes on Saturday. Expect "1 PM" and no tool call. 6 Dec 4:15 PM: "We close at 1 PM on Saturdays" from the FAQ node, no tool call
 - [x] Flag set to after_hours. Expect the closed message, and booking still works.
@@ -296,10 +247,10 @@ Call the number and walk each case, then tick it off. The brief asks for happy, 
 **Failure handling**
 
 - [x] Webhook unreachable or slow. Expect "Hi there", a normal call, and a fallback line in the logs.
-  - 6 Dec 5:22 PM, unreachable: assistant pointed at `/webhook-down` for one call. The invocation log shows Telnyx's POST getting a 404 at call start, then no request at all to `/mcp`, so the MCP server was left out of the whole call, as the per-caller credentials docs say. "Hi there" though the caller had a booking, and no booking claimed. But Sunny promised a callback she couldn't save (PLAN, Bugs). Our code never runs on an unreachable URL, so there's no fallback line. That line covers the slow case (the 2.5 s limit, tested locally 5 Dec)
-  - Note (6 Dec review): with the webhook unreachable the call has no tools at all, so "a normal call" means no booking, cancel or callback. The slow case (`fallback`) hasn't happened on Edge: no `fallback` line in the 6 Dec logs.
-  - 6 Dec 7:25 PM, unreachable again, after 11f: no callback promised, and the caller asked to ring in opening hours (pass). But asked about a booking, Sunny said there was none, from the default `has_booking` of `no` (PLAN, Bugs)
-  - 6 Dec 8:08 PM, unreachable, after prompts 14 and 15: no fake check, no booking or callback claimed, and the opening hours given in the end. But she twice offered to save a callback she had no tool for (PLAN, Bugs). Prompt 15b (8:12 PM) makes the offer depend on having `request_callback`
+  - 6 Dec 5:22 PM, unreachable: assistant pointed at `/webhook-down` for one call. The invocation log shows Telnyx's POST getting a 404 at call start, then no request at all to `/mcp`, so the MCP server was left out of the whole call, as the per-caller credentials docs say. "Hi there" though the caller had a booking, and no booking claimed. But Sunny promised a callback she couldn't save (BUILD_LOG.md, Bugs). Our code never runs on an unreachable URL, so there's no fallback line. That line covers the slow case (the 2.5 s limit, tested locally 5 Dec)
+  - Note (6 Dec review): with the webhook unreachable the call has no tools at all, so "a normal call" means no booking, cancel or callback. The slow case (`fallback`) hadn't happened on Edge by then: no `fallback` line in the 6 Dec logs. It did on 7 Dec, on a 10:46 AM web call (README, "One thing that broke").
+  - 6 Dec 7:25 PM, unreachable again, after 11f: no callback promised, and the caller asked to ring in opening hours (pass). But asked about a booking, Sunny said there was none, from the default `has_booking` of `no` (BUILD_LOG.md, Bugs)
+  - 6 Dec 8:08 PM, unreachable, after prompts 14 and 15: no fake check, no booking or callback claimed, and the opening hours given in the end. But she twice offered to save a callback she had no tool for (BUILD_LOG.md, Bugs). Prompt 15b (8:12 PM) makes the offer depend on having `request_callback`
   - 6 Dec 8:15 PM, unreachable, after 15b: a booking check, a booking and a callback request each went straight to "can't … on this call, please ring the clinic during opening hours", with no offer, no fake check and no claim. Pass
 - [x] Unsigned request sent to /webhook. Expect a 403 logged as denied. On Edge after every ship since 4 Dec
 - [x] Request sent to /mcp with no token or a wrong token. Expect a 401. On Edge 5 Dec, after the prompt 09 ship
