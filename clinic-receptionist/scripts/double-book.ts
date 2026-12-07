@@ -88,6 +88,8 @@ async function saveSession(
   }
 }
 
+// A new session can take a few seconds to show up in KV. cancel_booking is used as a harmless probe: 401
+// means "not visible yet", so wait and try again.
 async function cancelWithRetry(token: string): Promise<CallResult | null> {
   for (let i = 0; i < 10; i++) {
     const r = await callTool(token, "cancel_booking", {});
@@ -97,6 +99,7 @@ async function cancelWithRetry(token: string): Promise<CallResult | null> {
   return null;
 }
 
+// These two phrases are the exact replies book_slot gives in src/mcp.ts.
 function classify(text: string): Class {
   if (text.startsWith("Done.")) return "booked";
   if (text.includes("just been taken")) return "taken";

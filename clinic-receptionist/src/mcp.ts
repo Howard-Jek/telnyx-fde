@@ -4,8 +4,11 @@ import { z } from "zod";
 import { log } from "./log";
 import { dateForDay, spokenClock, spokenDate, spokenSlot } from "./spoken";
 
+// A session token is 32 random bytes in base64url, which is 43 characters. The webhook makes it.
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const CALLER_RE = /^\d+$/;
+// Each session read from KV gets 2 seconds, and readSession tries twice. A slow read once left a caller with
+// 15 seconds of silence.
 const KV_TRY_MS = 2000;
 
 type Session = { caller: string; call_control_id: string };
@@ -14,6 +17,8 @@ type SessionResult =
   | { reason: "no_token" | "bad_token" | "unknown_token" }
   | { reason: "kv_error"; detail: string };
 
+// One KV read with a time limit. The catch is attached straight away, so a read that fails after the timer
+// has won can't become an unhandled rejection.
 async function kvReadOnce(env: Env, token: string): Promise<
   { ok: true; value: string | null } | { ok: false; label: string }
 > {
@@ -53,6 +58,7 @@ function parseSessionRaw(raw: string | null): SessionResult {
   return { caller: obj.caller, call_control_id };
 }
 
+// Find the caller for this request: take the bearer token, check its shape, then look it up in KV, with one retry.
 async function readSession(req: Request, env: Env): Promise<SessionResult> {
   const header = req.headers.get("authorization");
   if (header === null) return { reason: "no_token" };
@@ -91,6 +97,7 @@ function errorMessage(err: unknown): string {
   return (err instanceof Error ? err.message : String(err)).replace(/\d{5,}/g, "#");
 }
 
+// KV puts the key in its error text, and the key holds the token. Mask the token and any long number before logging.
 function safeErrorLabel(err: unknown, token: string): string {
   const base = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   return base
@@ -135,6 +142,8 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
         reason: "kv_error",
         detail: session.detail,
       });
+      // If the request has an id, answer 200 with a JSON-RPC error, so the assistant gets a reply it can
+      // act on. Otherwise answer 503.
       const body = await req.clone().json().catch(() => null) as { id?: unknown } | null;
       const id =
         body !== null && (typeof body.id === "string" || typeof body.id === "number")
@@ -196,8 +205,40 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
     outcome: "ok",
   });
 
+  // A new server for each request, because the transport below keeps no state between requests.
   const server = new McpServer({ name: "sunrise-clinic", version: "0.1.0" });
+  // Every tool takes the caller from the session, never from the model's arguments, so the model can't act
+  // for another caller.
   const actor = env.CALENDAR.idFromName("sunrise");
+
+  // Writes one tool log line; includes reason only when one was passed.
+  const logTool = (
+    tool: string,
+    outcome: "ok" | "declined" | "error",
+    started: number,
+    reason?: string,
+  ) => {
+    log({
+      call_control_id: session.call_control_id,
+      route: "mcp",
+      event: `tool.${tool}`,
+      caller: callerLast4,
+      outcome,
+      ...(reason !== undefined ? { reason } : {}),
+      duration_ms: Date.now() - started,
+    });
+  };
+
+  // Wraps a string in the standard tool-result shape.
+  const say = (text: string) => ({ content: [{ type: "text" as const, text }] });
+
+  // Tool result returned when the actor threw.
+  const unreachable = () => ({
+    content: [
+      { type: "text" as const, text: "The booking system isn't reachable right now." },
+    ],
+    isError: true,
+  });
 
   server.registerTool(
     "find_slots",
@@ -212,67 +253,26 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
       const started = Date.now();
       const date = dateForDay(day);
       if (!date) {
-        const duration_ms = Date.now() - started;
-        log({
-          call_control_id: session.call_control_id,
-          route: "mcp",
-          event: "tool.find_slots",
-          caller: callerLast4,
-          outcome: "declined",
-          reason: "invalid_day",
-          duration_ms,
-        });
-        return {
-          content: [
-            { type: "text", text: "I can only look up today, tomorrow or a day of the week in the next 7 days." },
-          ],
-        };
+        logTool("find_slots", "declined", started, "invalid_day");
+        return say("I can only look up today, tomorrow or a day of the week in the next 7 days.");
       }
       try {
         const slots = await actor.findSlots(date);
-        const duration_ms = Date.now() - started;
         if (slots.length === 0) {
           const text = isSunday(date)
             ? "The clinic is closed on Sundays."
             : `There are no free times left on ${spokenDate(date)}.`;
-          log({
-            call_control_id: session.call_control_id,
-            route: "mcp",
-            event: "tool.find_slots",
-            caller: callerLast4,
-            outcome: "declined",
-            reason: "none_free",
-            duration_ms,
-          });
-          return { content: [{ type: "text", text }] };
+          logTool("find_slots", "declined", started, "none_free");
+          return say(text);
         }
         const list = joinOr(slots.map(spokenClock));
         const pairs = slots.map((s) => `${spokenClock(s)} = ${s}`).join("; ");
         const text = `Free times on ${spokenDate(date)}: ${list}.\nSlot IDs for book_slot, not to be read out: ${pairs}.`;
-        log({
-          call_control_id: session.call_control_id,
-          route: "mcp",
-          event: "tool.find_slots",
-          caller: callerLast4,
-          outcome: "ok",
-          duration_ms,
-        });
-        return { content: [{ type: "text", text }] };
+        logTool("find_slots", "ok", started);
+        return say(text);
       } catch (err) {
-        const duration_ms = Date.now() - started;
-        log({
-          call_control_id: session.call_control_id,
-          route: "mcp",
-          event: "tool.find_slots",
-          caller: callerLast4,
-          outcome: "error",
-          reason: errorMessage(err),
-          duration_ms,
-        });
-        return {
-          content: [{ type: "text", text: "The booking system isn't reachable right now." }],
-          isError: true,
-        };
+        logTool("find_slots", "error", started, errorMessage(err));
+        return unreachable();
       }
     },
   );
@@ -291,51 +291,23 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
       const started = Date.now();
       try {
         const result = await actor.book(session.caller, patient_name ?? "", slot_id);
-        const duration_ms = Date.now() - started;
         if (!result.ok) {
           const messages: Record<typeof result.reason, string> = {
             taken: "That time has just been taken. Find another time with find_slots.",
             invalid_slot: "That time can't be booked. Find another time with find_slots.",
             name_needed: "Ask for the patient's name, then call book_slot again with patient_name.",
           };
-          log({
-            call_control_id: session.call_control_id,
-            route: "mcp",
-            event: "tool.book_slot",
-            caller: callerLast4,
-            outcome: "declined",
-            reason: result.reason,
-            duration_ms,
-          });
-          return { content: [{ type: "text", text: messages[result.reason] }] };
+          logTool("book_slot", "declined", started, result.reason);
+          return say(messages[result.reason]);
         }
         const text = result.movedFrom
           ? `Done. The booking has moved from ${spokenSlot(result.movedFrom)} to ${spokenSlot(slot_id)}.`
           : `Done. Booked for ${spokenSlot(slot_id)}.`;
-        log({
-          call_control_id: session.call_control_id,
-          route: "mcp",
-          event: "tool.book_slot",
-          caller: callerLast4,
-          outcome: "ok",
-          duration_ms,
-        });
-        return { content: [{ type: "text", text }] };
+        logTool("book_slot", "ok", started);
+        return say(text);
       } catch (err) {
-        const duration_ms = Date.now() - started;
-        log({
-          call_control_id: session.call_control_id,
-          route: "mcp",
-          event: "tool.book_slot",
-          caller: callerLast4,
-          outcome: "error",
-          reason: errorMessage(err),
-          duration_ms,
-        });
-        return {
-          content: [{ type: "text", text: "The booking system isn't reachable right now." }],
-          isError: true,
-        };
+        logTool("book_slot", "error", started, errorMessage(err));
+        return unreachable();
       }
     },
   );
@@ -350,47 +322,15 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
       const started = Date.now();
       try {
         const result = await actor.cancel(session.caller);
-        const duration_ms = Date.now() - started;
         if (!result.ok) {
-          log({
-            call_control_id: session.call_control_id,
-            route: "mcp",
-            event: "tool.cancel_booking",
-            caller: callerLast4,
-            outcome: "declined",
-            reason: result.reason,
-            duration_ms,
-          });
-          return {
-            content: [{ type: "text", text: "There is no upcoming booking to cancel." }],
-          };
+          logTool("cancel_booking", "declined", started, result.reason);
+          return say("There is no upcoming booking to cancel.");
         }
-        log({
-          call_control_id: session.call_control_id,
-          route: "mcp",
-          event: "tool.cancel_booking",
-          caller: callerLast4,
-          outcome: "ok",
-          duration_ms,
-        });
-        return {
-          content: [{ type: "text", text: `Cancelled the booking for ${spokenSlot(result.slotId)}.` }],
-        };
+        logTool("cancel_booking", "ok", started);
+        return say(`Cancelled the booking for ${spokenSlot(result.slotId)}.`);
       } catch (err) {
-        const duration_ms = Date.now() - started;
-        log({
-          call_control_id: session.call_control_id,
-          route: "mcp",
-          event: "tool.cancel_booking",
-          caller: callerLast4,
-          outcome: "error",
-          reason: errorMessage(err),
-          duration_ms,
-        });
-        return {
-          content: [{ type: "text", text: "The booking system isn't reachable right now." }],
-          isError: true,
-        };
+        logTool("cancel_booking", "error", started, errorMessage(err));
+        return unreachable();
       }
     },
   );
@@ -405,49 +345,15 @@ export async function handleMcp(req: Request, env: Env): Promise<Response> {
       const started = Date.now();
       try {
         const result = await actor.requestCallback(session.caller, reason);
-        const duration_ms = Date.now() - started;
         if (!result.ok) {
-          log({
-            call_control_id: session.call_control_id,
-            route: "mcp",
-            event: "tool.request_callback",
-            caller: callerLast4,
-            outcome: "declined",
-            reason: result.reason,
-            duration_ms,
-          });
-          return {
-            content: [{ type: "text", text: "The callback request couldn't be saved." }],
-          };
+          logTool("request_callback", "declined", started, result.reason);
+          return say("The callback request couldn't be saved.");
         }
-        log({
-          call_control_id: session.call_control_id,
-          route: "mcp",
-          event: "tool.request_callback",
-          caller: callerLast4,
-          outcome: "ok",
-          duration_ms,
-        });
-        return {
-          content: [
-            { type: "text", text: "Saved. A staff member will call back during opening hours." },
-          ],
-        };
+        logTool("request_callback", "ok", started);
+        return say("Saved. A staff member will call back during opening hours.");
       } catch (err) {
-        const duration_ms = Date.now() - started;
-        log({
-          call_control_id: session.call_control_id,
-          route: "mcp",
-          event: "tool.request_callback",
-          caller: callerLast4,
-          outcome: "error",
-          reason: errorMessage(err),
-          duration_ms,
-        });
-        return {
-          content: [{ type: "text", text: "The booking system isn't reachable right now." }],
-          isError: true,
-        };
+        logTool("request_callback", "error", started, errorMessage(err));
+        return unreachable();
       }
     },
   );

@@ -1,5 +1,6 @@
 import { StatefulActor } from "@telnyx/edge-runtime";
 
+// Every time is worked out in Singapore time (UTC+8), whatever the server's clock says.
 const SG_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 type Booking = { phone: string; name: string; bookedAt: string };
@@ -57,6 +58,8 @@ function formatSlotId(y: number, m: number, d: number, hh: number, mm: number): 
   return `${pad(y, 4)}-${pad(m, 2)}-${pad(d, 2)}T${pad(hh, 2)}:${pad(mm, 2)}+08:00`;
 }
 
+// A slot ID is the slot's start in Singapore time, for example 2026-12-10T15:00+08:00. Rebuilding the date
+// rejects impossible ones such as 31 February.
 function parseSlotId(
   slotId: string,
 ): { y: number; m: number; d: number; hh: number; mm: number; utcMs: number; dow: number } | null {
@@ -81,6 +84,8 @@ function parseSlotId(
   return { y, m, d, hh, mm, utcMs, dow: dayOfWeek(y, m, d) };
 }
 
+// Slot start times as minutes from midnight. Mon to Fri: 9:00 to 12:30 and 2:00 to 5:30. Sat: mornings only.
+// Sun: closed.
 function slotMinutesForDay(dow: number): number[] {
   if (dow === 0) return [];
   const slots: number[] = [];
@@ -93,18 +98,14 @@ function slotMinutesForDay(dow: number): number[] {
   return slots;
 }
 
+// Bookable days are today and the next 7.
 function inWindow(ord: number, todayOrd: number): boolean {
   return ord >= todayOrd && ord <= todayOrd + 7;
 }
 
+// One instance of this actor holds every booking. The platform runs one call at a time per instance, so a
+// method can read and then write without a lock.
 export class ClinicCalendar extends StatefulActor {
-  async visit(): Promise<number> {
-    const current = (await this.ctx.storage.get<number>("visits")) ?? 0;
-    const next = current + 1;
-    await this.ctx.storage.put("visits", next);
-    return next;
-  }
-
   async findSlots(date: string): Promise<FindSlotsResult> {
     const parsed = parseDateString(date);
     if (!parsed) return [];
@@ -125,6 +126,7 @@ export class ClinicCalendar extends StatefulActor {
       const taken = await this.ctx.storage.get(`booking/${slotId}`);
       if (!taken) {
         free.push(slotId);
+        // Offer at most three times, earliest first.
         if (free.length === 3) break;
       }
     }
@@ -160,6 +162,7 @@ export class ClinicCalendar extends StatefulActor {
     }
     if (!finalName) return { ok: false, reason: "name_needed" };
 
+    // A move: free the caller's old slot if it is still in the future, then take the new one.
     let movedFrom: string | undefined;
     if (currentSlotId) {
       const oldParsed = parseSlotId(currentSlotId);

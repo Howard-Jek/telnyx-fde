@@ -1,3 +1,4 @@
+// Turns day words into dates, and dates and slot IDs into words Sunny can say.
 const SG_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 const WEEKDAY_LOWER = [
@@ -57,6 +58,8 @@ function formatDate(y: number, m: number, d: number): string {
   return `${pad4(y)}-${pad2(m)}-${pad2(d)}`;
 }
 
+// "today", "tomorrow" or a weekday name becomes a YYYY-MM-DD date in Singapore time. A weekday name means the
+// next such day after today. Anything else is null.
 export function dateForDay(day: string): string | null {
   const key = day.trim().toLowerCase();
   const today = sgTodayParts();
@@ -93,6 +96,7 @@ function ordinalSuffix(n: number): string {
   }
 }
 
+// 2026-12-10 becomes "Thursday the 10th".
 export function spokenDate(date: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!match) return date;
@@ -103,6 +107,7 @@ export function spokenDate(date: string): string {
   return `${WEEKDAY_NAMES[dow]} the ${d}${ordinalSuffix(d)}`;
 }
 
+// 2026-12-10T15:00+08:00 becomes "3 PM".
 export function spokenClock(slotId: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})\+08:00$/.exec(slotId);
   if (!match) return slotId;
@@ -115,6 +120,7 @@ export function spokenClock(slotId: string): string {
   return `${hh}:${pad2(mm)} ${ampm}`;
 }
 
+// 2026-12-10T15:00+08:00 becomes "Thursday the 10th at 3 PM".
 export function spokenSlot(slotId: string): string {
   const tIndex = slotId.indexOf("T");
   const datePart = tIndex === -1 ? slotId : slotId.slice(0, tIndex);

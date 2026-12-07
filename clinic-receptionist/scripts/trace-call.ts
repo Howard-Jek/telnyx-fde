@@ -8,6 +8,7 @@ const ASSISTANT_ID = "assistant-c7eebabe-64d9-491f-a1dd-5e46cafeba83";
 const FUNC = "clinic-receptionist";
 const CLI = "telnyx-edge";
 
+// Matches a line such as: 2026-12-07T02:45:40Z greeting -> intent (expression, edge e_greeting_intent)
 const TRANSITION_RE = /^(\S+)\s+(\S+)\s+->\s+(\S+)\s+\((\w+)/;
 
 type Transition = {
@@ -253,6 +254,8 @@ async function main(): Promise<void> {
     )
     .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
 
+  // Our log lines don't carry the workflow node. The nth log line for a tool is paired with the nth assistant
+  // message that called that tool, and that message's node is used.
   const toolCallMap = buildToolCallMap(messages);
   const toolCallIndex = new Map<string, number>();
   const logRows: Row[] = callLogs.map((line): Row => {

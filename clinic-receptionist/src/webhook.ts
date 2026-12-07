@@ -26,6 +26,8 @@ function b64UrlEncode(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+// Telnyx signs "timestamp|body" with Ed25519. This rejects a missing header, a timestamp more than 5 minutes
+// off, and a signature that doesn't verify.
 async function verifySignature(req: Request, rawBody: string): Promise<{ reason: string; error?: string }> {
   const pubB64 = process.env.TELNYX_PUBLIC_KEY;
   if (!pubB64) return { reason: "no_public_key" };
@@ -67,6 +69,7 @@ async function verifySignature(req: Request, rawBody: string): Promise<{ reason:
   return { reason: "ok" };
 }
 
+// Wait for p, but fail with "timeout" once the shared deadline has passed. step names the call, for the log.
 async function withDeadline<T>(p: Promise<T>, deadline: number, step: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -83,6 +86,8 @@ async function withDeadline<T>(p: Promise<T>, deadline: number, step: string): P
   }
 }
 
+// Work out who is calling. A phone number is used as it is. A web call has only a SIP address, so it is
+// hashed into a stand-in number starting with 0, which no real number does. A withheld caller gets null.
 async function resolveCaller(target: string): Promise<string | null> {
   if (/^\+?\d{1,15}$/.test(target)) {
     return target.replace(/^\+/, "");
@@ -144,6 +149,8 @@ export async function handleWebhook(req: Request, env: Env): Promise<Response> {
   const caller = await resolveCaller(target);
   const caller_last4 = caller ? caller.slice(-4) : "";
 
+  // Record how long a step took. If it fails, tag the error with the step's name, so the fallback log line
+  // can say which step it was.
   const timed = async <T>(stepName: string, p: Promise<T>): Promise<T> => {
     const s = Date.now();
     try {
@@ -186,6 +193,8 @@ export async function handleWebhook(req: Request, env: Env): Promise<Response> {
         return b64UrlEncode(combined);
       })());
 
+      // Three independent calls run together under one deadline: read the flag, look up the booking, save the
+      // session.
       const [modeRaw, booking] = await Promise.all([
         timed("kv", withDeadline(env.CLINIC_KV.get("clinic_mode"), deadline, "kv")),
         timed("actor", withDeadline((async () => env.CALENDAR.idFromName("sunrise").getBooking(caller))(), deadline, "actor")),
@@ -263,6 +272,8 @@ export async function handleWebhook(req: Request, env: Env): Promise<Response> {
     }
   } catch (err) {
     const duration_ms = Date.now() - started;
+    // Any failure ends here: greet with safe defaults and send no token, so the assistant has no booking
+    // tools on this call.
     const isTimeout = err instanceof Error && err.message === "timeout";
     const errStep = (err && typeof err === "object" && "step" in err)
       ? (err as { step?: unknown }).step
