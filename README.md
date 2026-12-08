@@ -31,6 +31,7 @@ The page holds Telnyx's voice widget. It was added on 7 Dec, after the assistant
 
 - Telnyx limits both Trial and Paid accounts to local numbers in the account's own country ([Trial](https://developers.telnyx.com/docs/account-setup/levels-and-capabilities/trial), [Paid](https://developers.telnyx.com/docs/account-setup/levels-and-capabilities/paid)). This account's country is Singapore.
 - A Singapore local number needs a company registration number and certificate, as well as ID and proof of a Singapore address, then about 72 hours of checks. This is an individual's account.
+- Checked against the live API on 8 Dec. The number search lists US numbers to this account with the last six digits replaced by dashes, as the Trial page says it will, so an ordinary order can't name one. An order that needs no exact number (`POST /v2/inexplicit_number_orders`, for one US local number) was refused with `403`, code `10010`, "Authorization failed". Nothing was charged.
 - On a Trial account, only the account's verified number can call in, so reviewers couldn't dial it anyway.
 - Telnyx was asked on 3 Dec to lift the limits for the challenge. Nothing had changed as of 7 Dec.
 
