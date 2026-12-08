@@ -1,6 +1,6 @@
 # Sunny: an AI phone receptionist for a Singapore GP clinic
 
-A small clinic's front desk misses calls at lunch and after 6 PM, and every missed call is a patient who books somewhere else. Sunny answers those calls for the fictional Sunrise Family Clinic. She greets returning callers by name, books, moves and cancels appointments, answers questions about hours, address and fees, and takes callback requests. When the clinic closes, one value in Telnyx KV switches every new call to an after-hours path, with no redeploy.
+A small clinic's front desk misses calls at lunch and after 6 PM, and every missed call is a patient who books somewhere else. Sunny answers those calls for the fictional Sunrise Family Clinic. She greets returning callers by name, books, moves and cancels appointments, answers questions about hours, address and fees, and takes callback requests. When the clinic closes, one value in Telnyx KV (the key-value storage for Edge Compute functions) switches every new call to an after-hours path, with no redeploy.
 
 It is built on a Telnyx AI Assistant with a six-node Conversation Workflow. The backend is one Telnyx Edge Compute function (TypeScript) that serves a signed dynamic-variables webhook and an MCP server. Bookings live in a Stateful Actor. Every line of solution code was written by a Telnyx-hosted model (MiniMax-M3) through OpenCode.
 
@@ -27,10 +27,11 @@ The demo script is in [docs/DEMO.md](docs/DEMO.md).
 
 The page holds Telnyx's voice widget. It was added on 7 Dec, after the assistant's "unauthenticated web calls" setting was turned on. A spoken call from it that day booked a slot, moved it to another day, gave the Saturday closing time and saved a callback, and every tool call logged `ok`.
 
-**There is no phone number to dial**, so requirements 1 and 7 are only partly met. This account can't fix that on its own:
+**There is no phone number to dial**, so requirements 1 and 7 are only partly met. The reasons:
 
 - Telnyx limits both Trial and Paid accounts to local numbers in the account's own country ([Trial](https://developers.telnyx.com/docs/account-setup/levels-and-capabilities/trial), [Paid](https://developers.telnyx.com/docs/account-setup/levels-and-capabilities/paid)). This account's country is Singapore.
-- A Singapore local number needs a company registration number and certificate, as well as ID and proof of a Singapore address, then about 72 hours of checks. This is an individual's account.
+- A Singapore local number needs ID, a Singapore address with proof of it and a description of the use, then about 72 hours of checks ([Singapore DID requirements](https://support.telnyx.com/en/articles/3739573-singapore-did-requirements)). That page gives a personal route and a business route, and only the business route needs a company registration number and certificate.
+- I didn't order one. When I looked on 6 Dec, the checks would have finished on 9 Dec at best, the day of the review. An earlier version of this README said a company was required. That came from the API's requirements list, which shows both routes' documents as one flat list.
 - Checked against the live API on 8 Dec. The number search lists US numbers to this account with the last six digits replaced by dashes, as the Trial page says it will, so an ordinary order can't name one. An order that needs no exact number (`POST /v2/inexplicit_number_orders`, for one US local number) was refused with `403`, code `10010`, "Authorization failed". Nothing was charged.
 - On a Trial account, only the account's verified number can call in, so reviewers couldn't dial it anyway.
 - Telnyx was asked on 3 Dec to lift the limits for the challenge. Nothing had changed as of 7 Dec.
