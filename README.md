@@ -42,7 +42,7 @@ The public endpoints are below. The first two are locked, by design:
 | `https://clinic-receptionist-2a675989-3.telnyxcompute.com/mcp` | No token, or an unknown one, gets `401`. Only `POST` is accepted (anything else gets `405`) |
 | `https://clinic-receptionist-2a675989-3.telnyxcompute.com/call` | Open to anyone: a static page with Telnyx's voice widget. `GET` only |
 
-**Run the double-booking test yourself** (needs Node 26 and a logged-in `telnyx-edge` CLI on your `PATH`):
+**The double-booking test.** It needs Node 26 (which runs the `.ts` file directly) and a `telnyx-edge` CLI logged in to this account, because it saves its two test sessions in this account's KV. So a reviewer can't run it as it is. I run it in the demo:
 
 ```bash
 cd clinic-receptionist && node scripts/double-book.ts tomorrow
@@ -86,7 +86,7 @@ The numbering follows the requirements table in `docs/architecture.html`. Requir
 | 3 | Dynamic variables from an Edge webhook that affect routing | `caller_name`, `has_booking`, `booking_time`, `clinic_mode`. `clinic_mode` drives the after-hours edge | A returning caller was greeted "Hi Howard". Setting `clinic_mode` to `after_hours` sent the next call to After-hours with no redeploy (6 Dec, 4:24 PM) |
 | 4a | Edge Function, shipped with `telnyx-edge ship` | One project serving `/webhook`, `/mcp` and `/call` | Live. The last ship (7 Dec, 7:21 PM) took 50 s |
 | 4b | KV | The `clinic_mode` flag, and one-hour session tokens that map a caller's token to their number | Flag flipped live. Tokens proven: booked on one call, greeted by name on the next (6 Dec) |
-| 4c | Stateful Actor doing a read-then-write that would otherwise need a lock | `ClinicCalendar` books a slot only if it is still free, and moves a booking in one step | `scripts/double-book.ts` passed twice on Edge: both requests in flight together, one `ok`, one `taken` (6 Dec) |
+| 4c | Stateful Actor doing a read-then-write that would otherwise need a lock | `ClinicCalendar` books a slot only if it is still free, and moves a booking in one actor call | `scripts/double-book.ts` passed twice on Edge: both requests in flight together, one `ok`, one `taken` (6 Dec) |
 | 5 | Observability | One JSON log line per request, joined by `call_control_id`, with per-step timings; `telnyx-edge metrics`; a real bug found from the logs. The brief asks for caller, node and outcome on each webhook log line. Caller and outcome are there. The node isn't: the webhook runs once, before any node, and Telnyx's docs don't say the node is sent with MCP requests (**confirm**). The node path comes from Telnyx's Conversations API, and `scripts/trace-call.ts` joins the two by `call_control_id` into one timeline with the node on every line | **Partly met:** the node is not on each log line, for the reason on the left. See [Observability](#observability) and [One thing that broke](#one-thing-that-broke) |
 | 6 | All code written by Telnyx models through OpenCode | MiniMax-M3 wrote every code change, from 33 saved prompts | `docs/prompts/`, and the Models table in `docs/BUILD_LOG.md` |
 | 7 | Public URLs, docs and a number reviewers can call | Public Edge URLs, a public call page, this README | **Partly met.** Reviewers can call from the browser, but there is no number (see above) |
@@ -136,7 +136,7 @@ After-hours and Escalate have no outgoing edges, so an after-hours call can't lo
 3. The MCP server's `api_key_ref` is `{{mcp_token | mcp_enc_key}}`. Telnyx decrypts the token and sends it as `Authorization: Bearer <token>` on every MCP request in that call.
 4. `/mcp` looks the token up in KV to find the caller. A missing or unknown token gets `401`, and no tool runs.
 
-If the webhook fails, there is no token. The per-caller credentials docs say Telnyx then leaves the MCP server out of the whole call, so the assistant can still talk but can't book. That is the safe way to fail for bookings. Tested live on 6 Dec with the webhook pointed at a dead URL: Telnyx got a 404, the call greeted "Hi there" though the caller had a booking, and not one request reached `/mcp` for the whole call, so nothing could be booked or changed. One gap it found: Sunny then promised a callback she had no tool to save. Prompt 11f's fix didn't hold on the next webhook-down call (she offered a callback twice), prompt 15b tied the offer to the tool actually being there, and the call after that passed (Bugs table in [docs/BUILD_LOG.md](docs/BUILD_LOG.md)).
+If the webhook fails, there is no token. The per-caller credentials docs say Telnyx then leaves the MCP server out of the whole call, so the assistant can still talk but can't book. That is the safe way to fail for bookings. Tested live on 6 Dec with the webhook pointed at a dead URL: Telnyx got a 404, the call greeted "Hi there" though the caller had a booking, and not one request reached `/mcp` for the whole call, so nothing could be booked or changed. One gap it found: Sunny then promised a callback she had no tool to save. Prompt 11f fixed the promise, and the next webhook-down call passed on that point. Prompt 15's reworded fallback then brought back an offer of a callback she had no tool for (she made it twice), prompt 15b tied the offer to the tool actually being there, and the call after that passed (Bugs table in [docs/BUILD_LOG.md](docs/BUILD_LOG.md)).
 
 ## Dynamic variables
 
@@ -264,6 +264,10 @@ The full trail is in the Bugs table in [docs/BUILD_LOG.md](docs/BUILD_LOG.md). C
   - **Seen again on 7 Dec.** Two test web calls each hit a slow read. On one, both reads of an MCP `initialize` timed out; Telnyx connected again 18 s later, when the caller first spoke, and the tool call worked. On the other, the webhook's KV read passed the 4 s limit, so that call had no booking tools (see "One thing that broke"). At 6:34 PM, the first tool request after a ship timed out on both reads and got the "busy" error; the same request a minute later took about a second.
   - **Not constant.** Twenty wrong-token requests to `/mcp` sent from Singapore straight after the morning calls, each one KV read, all answered in under 0.4 s.
   - **confirm:** why the reads fail, whether Telnyx now stops waiting on a double failure inside a tool call, and whether the typing sound and the filler line are heard on a call.
+- **A pause when Telnyx reconnects to the MCP server.** On the five traced calls of 7 Dec, Telnyx opened a new MCP session partway through a call six times: `initialize`, `notifications/initialized`, then `tools/list`, before Sunny replied.
+  - **What it costs.** From the first of those three log lines to the last took 2.6 to 3.5 s, and each `/mcp` request reads the caller's session from KV. In [call 5](docs/traces/7dec-call5-afternoon-fixed.txt), "I'll do five PM" is stamped 19:29:14 and the reply 19:29:22, with no tool call in between.
+  - **confirm:** what makes Telnyx reconnect, and where in the caller's sentence Telnyx stamps the time, so how much of that wait the caller hears as silence.
+  - **What I'd try first:** a signed session token that needs no KV read, so each of the three requests is quicker.
 - **Next steps.**
   - **A real clinic calendar** behind the tools instead of the actor's own slots, and alerts on the log signals above.
   - **A text message that confirms the booking.** When `book_slot` has saved a booking, text the caller the day and time. Sending it from the tool, after the calendar has saved, means the text can never say something the calendar doesn't. It isn't in this build because it can't run on this account yet:

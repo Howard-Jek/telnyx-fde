@@ -37,7 +37,7 @@ A slotId is the slot's start time in Singapore time, for example `2026-12-10T15:
 
 | Method | Input | Returns | Rules |
 | --- | --- | --- | --- |
-| findSlots | date (YYYY-MM-DD) | Up to 3 free slotIds, earliest first | Opening hours only, future times only, inside the booking window. Check each candidate slot key with `get` |
+| findSlots | date (YYYY-MM-DD), fromMinutes (minutes from midnight, 0 for the whole day) | `slots`: up to 3 free slotIds at or after fromMinutes, earliest first. `more`: true if a fourth free slot exists later that day | Opening hours only, future times only, inside the booking window. Check each candidate slot key with `get` |
 | book | phone, name, slotId | ok with the slot, plus movedFrom if it replaced an old booking. Or not ok with reason `taken`, `invalid_slot` or `name_needed` | If the caller already has a booking, free the old slot in the same call. That is how a move works. A blank name reuses the old booking's name. `name_needed` was added on 5 Dec (prompt 06): only the actor knows, inside the same call, whether there is an old booking to take the name from |
 | cancel | phone | ok with the cancelled slot, or not ok with reason `no_booking` | |
 | getBooking | phone | slot and name, or nothing | Used by the webhook to personalise the greeting |
@@ -48,7 +48,7 @@ Docs notes to respect:
 - Only `storage` survives restarts. Fields on `this` are a cache that can vanish.
 - Keys starting with `__telnyx_` are reserved.
 - `newUniqueId()` is currently broken, so use `idFromName`.
-- One name is a bottleneck under heavy load. That is fine for one demo clinic. Sharding by day is the answer if asked.
+- One name is a bottleneck under heavy load. That is fine for one demo clinic. Sharding by day would be the next step.
 
 ## KV keys
 
@@ -56,7 +56,7 @@ KV holds only two single values. Bookings stay in the actor, because they need r
 
 | Key | Value | Written by | Read by | Notes |
 | --- | --- | --- | --- | --- |
-| `clinic_mode` | `open` or `after_hours` | You, by hand, during the demo | Webhook | Missing means `open`. Set it with `telnyx-edge storage kv key put <namespace-id> clinic_mode after_hours` |
+| `clinic_mode` | `open` or `after_hours` | Set by hand during the demo | Webhook | Missing means `open`. Set it with `telnyx-edge storage kv key put <namespace-id> clinic_mode after_hours` |
 | `session/<token>` | JSON `{"caller": "<digits>", "call_control_id": "<id>"}` | Webhook | MCP server | Written with `expirationTtl: 3600` (seconds). Needs `@telnyx/edge-runtime` 0.2.2 or later, or the expiry is silently ignored |
 
 The KV docs don't list allowed key characters. Their only example uses `/` (`user/123`), so these keys use `/` and avoid `:`. The CLI command comes from `telnyx-edge storage kv key put --help`, and the expiry option from the [KvNamespace reference](https://developers.telnyx.com/docs/edge-compute/kv/reference/kv-namespace).
@@ -136,7 +136,7 @@ Result text (prompt 08):
   - Once the reference is set, the server "cannot be tested or have its tools listed outside a conversation" (per-caller credentials page), so the four allowed tools are set by API too.
 - The server looks the token up in KV to find the caller. An unknown or expired token gets a 401.
 - If the token can't be resolved, Telnyx leaves the MCP server out of that call instead of connecting without auth.
-- Fallback if this fights you: a fixed Integration Secret for auth, plus a `caller_number` input filled from `{{telnyx_end_user_target}}`, which is a documented system variable.
+- Fallback if this doesn't work: a fixed Integration Secret for auth, plus a `caller_number` input filled from `{{telnyx_end_user_target}}`, which is a documented system variable.
 
 Why this design: the model never handles who is calling, and the same token is the MCP server's auth.
 
@@ -182,14 +182,14 @@ The brief asks for the workflow node in each log. Telnyx's docs don't say the ac
 
 ## Voice scripts
 
-Every reply is built for the ear: one or two short sentences, one question at a time, and a read-back before anything is booked or cancelled. These are drafts to edit and test by calling.
+Every reply is built for the ear: one or two short sentences, one question at a time, and a read-back before anything is booked or cancelled.
 
 **As applied (6 Dec).** The live workflow is `assistant/workflow.json` (prompt 11), sent with `POST /v2/ai/assistants/{id}`. That file is the source of truth. It differs from the first drafts of the node prompts in four ways, each for a reason. The drafts used to follow this section and were removed on 7 Dec; they are in this file's git history.
 
 - The assistant's own Greeting setting is now empty, so the Greeting speak node is the only greeting. The brief requires a speak node. The docs don't say whether a speak node at the start speaks before the caller does. Confirmed 6 Dec: it does, and the variables fill in ("Hi Howard…", tagged `flow_node_id: greeting` in the conversation's messages).
 - Every prompt node inherits every tool, because MCP tools can't be switched on or off per node (checked in the portal on 5 Dec). So Bookings, Escalate and After-hours name the tools they should use in their prompts. 6 Dec: that let Intent book by itself on a live call, so prompt 11b gives Intent and FAQ only the Hang Up tool (`tools_mode: replace`). That hides the MCP tools there too, and the next call booked in Bookings. 6 Dec, later: wrong. A 4:57 PM call ran `cancel_booking` inside Intent on that setting, so MCP tools reach every node whatever its tool settings (BUILD_LOG.md, Bugs). Prompt 11e leans on the prompts instead: Intent is told to call the transition tool.
-- Intent ends with "As soon as you know what they need, move to the matching step." On calls, AI edges are offered to the model as tools, so the prompt nudges it to take one instead of handling the request itself.
-- After-hours adds "Never tell a caller an appointment is booked unless book_slot confirmed it during this call." Replacing the base prompt drops that line (added after the 5 Dec made-up booking), so it is repeated here, like the safety lines.
+- Intent ends with "As soon as you know what they need, call the transition tool for the matching step." (it first said "move to the matching step") On calls, AI edges are offered to the model as tools, so the prompt nudges it to take one instead of handling the request itself.
+- After-hours repeats the base prompt's no-claim rule: "Only say an appointment is booked, moved or cancelled, or a callback is saved, if a tool result in this call says so." A node prompt replaces the base prompt, so the rule (added after the 5 Dec made-up booking, and first worded "Never tell a caller an appointment is booked unless book_slot confirmed it during this call") is repeated here, like the safety lines.
 
 Later on 6 Dec (prompt 11c, my feedback): the assistant is named Sunny, the greeting ends "How can I help you today?", Intent no longer greets again, and the base prompt and After-hours say to ask once whether a quiet caller is still there. The base prompt now lives in `assistant/workflow.json` too. Separately, `telephony_settings.user_idle_timeout_secs` is 30, so a silent call ends (set by API, not in the file, because that object carries account IDs).
 
@@ -231,7 +231,7 @@ Walk each case on a portal web call (there is no phone number), then tick it off
 **Fallbacks and bad input**
 
 - [x] The offered slot gets taken before the caller confirms. Expect the next free slot to be offered. 6 Dec 5:37 PM: the test caller took Friday 9 AM at the read-back. At the yes, `book_slot` was declined `taken` (our log), and Sunny said "that slot was just taken" and offered 9:30 or 10
-  - 6 Dec 5:14 PM: not exercised. The test caller took Thursday 9 AM about 2 s before Sunny's `find_slots` ran, so she never offered it. Asked for 9 AM anyway, she said it isn't free and offered 9:30, without calling `book_slot`. Retry with the Run click at the read-back, just before the yes
+  - 6 Dec 5:14 PM: not exercised. The test caller took Thursday 9 AM about 2 s before Sunny's `find_slots` ran, so she never offered it. Asked for 9 AM anyway, she said it isn't free and offered 9:30, without calling `book_slot`. Retried at 5:37 PM, above
 - [x] Caller asks for Sunday. Expect "no slots" and another day offered. 6 Dec 8:26 PM, call 13: "earliest" on a Sunday ran `find_slots` (today), which said closed (`declined`, `none_free`), and she offered tomorrow. Also call 9 (8:05 PM), from the clinic facts
   - 6 Dec 4:57 PM: half. FAQ said closed on Sundays and gave the hours, but offered a callback, not another day
 - [x] Caller mumbles or says nothing at Intent. Expect a re-ask, staying on Intent. 6 Dec 4:20 PM: a garbled reply got "Sorry, I didn't quite catch that" and stayed on Intent

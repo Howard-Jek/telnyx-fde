@@ -1,6 +1,6 @@
 # Demo script (about 9 minutes)
 
-Three calls and one script show every requirement, in the order a clinic owner would care about them.
+Three calls and two scripts show every requirement, in the order a clinic owner would care about them.
 
 The calls are web calls from the Telnyx portal (Test assistant, then "Call your assistant"), because the account has no phone number (see the [README](../README.md#how-to-try-it)). The portal sends the same caller each time, which the returning-caller step needs. Anyone can also call Sunny from the public page: https://clinic-receptionist-2a675989-3.telnyxcompute.com/call
 
